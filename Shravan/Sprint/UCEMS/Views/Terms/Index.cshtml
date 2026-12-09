@@ -1,28 +1,45 @@
-@model List<AcademicTerm>
+@model TermsIndexViewModel
 @{
     ViewData["Title"] = "Academic Terms";
 }
 
-<h3 class="fw-bold mb-3">Academic Terms Management</h3>
+<h3 class="fw-bold mb-3">Academic Terms</h3>
 
 <div class="uc-card mb-4">
-    <h6 class="fw-bold text-primary mb-3">+ Create New Academic Term</h6>
-    <form asp-controller="Terms" asp-action="Create" method="post" class="row g-3">
-        <div class="col-md-3">
-            <label class="form-label small fw-semibold">Term Name</label>
-            <input name="termName" class="form-control" placeholder="Fall 2026" required />
+    <h6 class="fw-bold text-primary mb-3">+ Create Academic Term</h6>
+    <form asp-controller="Terms" asp-action="Create" method="post" id="createTermForm" class="row g-3" novalidate>
+        <div asp-validation-summary="ModelOnly" class="col-12 alert alert-danger py-2 small"></div>
+        <input type="hidden" asp-for="NewTerm.TimezoneOffsetMinutes" id="termTzOffset" />
+
+        <div class="col-md-4">
+            <label asp-for="NewTerm.TermName" class="form-label small fw-semibold">Term Name</label>
+            <input asp-for="NewTerm.TermName" class="form-control" placeholder="Fall 2026" />
+            <span asp-validation-for="NewTerm.TermName" class="text-danger small d-block mt-1"></span>
         </div>
-        <div class="col-md-3">
-            <label class="form-label small fw-semibold">Registration Start (UTC)</label>
-            <input name="registrationStartDate" type="datetime-local" class="form-control" required />
+        <div class="col-md-4">
+            <label asp-for="NewTerm.EnrollmentStatus" class="form-label small fw-semibold">Enrollment Status</label>
+            <select asp-for="NewTerm.EnrollmentStatus" class="form-select">
+                @foreach (var s in TermEnrollmentStatus.All)
+                {
+                    <option value="@s">@s</option>
+                }
+            </select>
+            <span asp-validation-for="NewTerm.EnrollmentStatus" class="text-danger small d-block mt-1"></span>
         </div>
-        <div class="col-md-3">
-            <label class="form-label small fw-semibold">Registration End (UTC)</label>
-            <input name="registrationEndDate" type="datetime-local" class="form-control" required />
+        <div class="col-md-4">
+            <label asp-for="NewTerm.WithdrawalDeadline" class="form-label small fw-semibold">Withdrawal Deadline</label>
+            <input asp-for="NewTerm.WithdrawalDeadline" id="withdrawInput" type="datetime-local" class="form-control" />
+            <span asp-validation-for="NewTerm.WithdrawalDeadline" id="withdrawClientError" class="text-danger small d-block mt-1"></span>
         </div>
-        <div class="col-md-3">
-            <label class="form-label small fw-semibold">Withdrawal Deadline (UTC)</label>
-            <input name="withdrawalDeadline" type="datetime-local" class="form-control" required />
+        <div class="col-md-6">
+            <label asp-for="NewTerm.RegistrationStartDate" class="form-label small fw-semibold">Registration Start</label>
+            <input asp-for="NewTerm.RegistrationStartDate" id="regStartInput" type="datetime-local" class="form-control" />
+            <span asp-validation-for="NewTerm.RegistrationStartDate" class="text-danger small d-block mt-1"></span>
+        </div>
+        <div class="col-md-6">
+            <label asp-for="NewTerm.RegistrationEndDate" class="form-label small fw-semibold">Registration End</label>
+            <input asp-for="NewTerm.RegistrationEndDate" id="regEndInput" type="datetime-local" class="form-control" />
+            <span asp-validation-for="NewTerm.RegistrationEndDate" id="regEndClientError" class="text-danger small d-block mt-1"></span>
         </div>
         <div class="col-12 text-end">
             <button type="submit" class="btn-uc-primary">Create Term</button>
@@ -31,23 +48,157 @@
 </div>
 
 <div class="uc-card p-0 overflow-hidden">
-    <table class="uc-table">
-        <thead><tr><th>Term</th><th>Reg. Window (UTC)</th><th>Withdrawal Deadline</th><th class="text-center">Status</th><th class="text-end">Action</th></tr></thead>
-        <tbody>
-            @foreach (var t in Model)
-            {
+    <div class="table-responsive">
+        <table class="uc-table">
+            <thead>
                 <tr>
-                    <td><strong>@t.TermName</strong></td>
-                    <td class="small">@t.RegistrationStartDate.ToString("dd MMM yyyy") &rarr; @t.RegistrationEndDate.ToString("dd MMM yyyy")</td>
-                    <td class="small">@t.WithdrawalDeadline.ToString("dd MMM yyyy")</td>
-                    <td class="text-center"><span class="uc-badge @(t.IsActive ? "uc-badge-confirmed" : "uc-badge-draft")">@(t.IsActive ? "Active" : "Inactive")</span></td>
-                    <td class="text-end">
-                        <form asp-action="ToggleActive" asp-route-id="@t.TermId" method="post">
-                            <button type="submit" class="btn btn-sm btn-outline-secondary">@(t.IsActive ? "Deactivate" : "Activate")</button>
-                        </form>
-                    </td>
+                    <th>Term</th>
+                    <th>Registration Window (UTC)</th>
+                    <th>Withdrawal Deadline</th>
+                    <th class="text-center">Active</th>
+                    <th class="text-center">Enrollment Status</th>
+                    <th class="text-end">Actions</th>
                 </tr>
-            }
-        </tbody>
-    </table>
+            </thead>
+            <tbody>
+                @foreach (var t in Model.Terms)
+                {
+                    var state = EnrollmentWindowHelper.GetTermState(t);
+                    var currentStatusLabel = EnrollmentWindowHelper.GetStatusLabel(state);
+                    var stateBadge = state switch
+                    {
+                        RegistrationWindowState.Open => "uc-badge-confirmed",
+                        RegistrationWindowState.Upcoming => "uc-badge-pending",
+                        RegistrationWindowState.Closed => "uc-badge-rejected",
+                        _ => "uc-badge-draft"
+                    };
+                    <tr>
+                        <td><strong>@t.TermName</strong></td>
+                        <td class="small">@t.RegistrationStartDate.ToString("dd MMM yyyy, HH:mm") &rarr; @t.RegistrationEndDate.ToString("dd MMM yyyy, HH:mm")</td>
+                        <td class="small">@t.WithdrawalDeadline.ToString("dd MMM yyyy, HH:mm")</td>
+                        <td class="text-center"><span class="uc-badge @(t.IsActive ? "uc-badge-confirmed" : "uc-badge-draft")">@(t.IsActive ? "Active" : "Inactive")</span></td>
+                        <td class="text-center">
+                            <form asp-action="UpdateStatus" asp-route-id="@t.TermId" method="post" class="d-inline-flex align-items-center gap-1">
+                                <span class="uc-badge @stateBadge">@currentStatusLabel</span>
+                                <select name="enrollmentStatus" class="form-select form-select-sm" style="width:112px;" onchange="this.form.submit()" aria-label="Enrollment Status">
+                                    @foreach (var s in TermEnrollmentStatus.All)
+                                    {
+                                        <option value="@s" selected="@(currentStatusLabel == s)">@s</option>
+                                    }
+                                </select>
+                            </form>
+                        </td>
+                        <td class="text-end text-nowrap">
+                            <button type="button"
+                                    class="btn btn-sm btn-outline-primary me-1"
+                                    data-bs-toggle="modal"
+                                    data-bs-target="#editTermModal"
+                                    data-id="@t.TermId"
+                                    data-name="@t.TermName"
+                                    data-start="@t.RegistrationStartDate.ToString("yyyy-MM-ddTHH:mm")"
+                                    data-end="@t.RegistrationEndDate.ToString("yyyy-MM-ddTHH:mm")"
+                                    data-withdraw="@t.WithdrawalDeadline.ToString("yyyy-MM-ddTHH:mm")"
+                                    data-status="@(TermEnrollmentStatus.Normalize(currentStatusLabel) ?? TermEnrollmentStatus.Open)"
+                                    onclick="openEditTermModal(this)">
+                                Edit
+                            </button>
+                            <form asp-action="ToggleActive" asp-route-id="@t.TermId" method="post" class="d-inline">
+                                <button type="submit" class="btn btn-sm btn-outline-secondary">@(t.IsActive ? "Deactivate" : "Activate")</button>
+                            </form>
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
 </div>
+
+@section Modals {
+    <div class="modal fade" id="editTermModal" tabindex="-1" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content border-0 shadow">
+                <div class="modal-header">
+                    <h5 class="modal-title fw-bold">Edit Academic Term</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+                <form asp-controller="Terms" asp-action="Edit" method="post" id="editTermForm">
+                    <div class="modal-body">
+                        <input type="hidden" name="TermId" id="editTermId" />
+                        <input type="hidden" name="TimezoneOffsetMinutes" value="0" />
+
+                        <div class="mb-3">
+                            <label for="editTermName" class="form-label small fw-semibold">Term Name</label>
+                            <input name="TermName" id="editTermName" class="form-control" required />
+                        </div>
+                        <div class="mb-3">
+                            <label for="editTermStatus" class="form-label small fw-semibold">Enrollment Status</label>
+                            <select name="EnrollmentStatus" id="editTermStatus" class="form-select" required>
+                                @foreach (var s in TermEnrollmentStatus.All)
+                                {
+                                    <option value="@s">@s</option>
+                                }
+                            </select>
+                        </div>
+                        <div class="mb-3">
+                            <label for="editTermStart" class="form-label small fw-semibold">Registration Start (UTC)</label>
+                            <input name="RegistrationStartDate" id="editTermStart" type="datetime-local" class="form-control" required />
+                        </div>
+                        <div class="mb-3">
+                            <label for="editTermEnd" class="form-label small fw-semibold">Registration End (UTC)</label>
+                            <input name="RegistrationEndDate" id="editTermEnd" type="datetime-local" class="form-control" required />
+                        </div>
+                        <div class="mb-2">
+                            <label for="editTermWithdraw" class="form-label small fw-semibold">Withdrawal Deadline (UTC)</label>
+                            <input name="WithdrawalDeadline" id="editTermWithdraw" type="datetime-local" class="form-control" required />
+                        </div>
+                    </div>
+                    <div class="modal-footer">
+                        <button type="button" class="btn btn-outline-secondary btn-sm" data-bs-dismiss="modal">Cancel</button>
+                        <button type="submit" class="btn-uc-primary btn-sm">Save Changes</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+}
+
+@section Scripts {
+    <partial name="_ValidationScriptsPartial" />
+    <script>
+        function openEditTermModal(btn) {
+            document.getElementById('editTermId').value = btn.dataset.id;
+            document.getElementById('editTermName').value = btn.dataset.name;
+            document.getElementById('editTermStart').value = btn.dataset.start;
+            document.getElementById('editTermEnd').value = btn.dataset.end;
+            document.getElementById('editTermWithdraw').value = btn.dataset.withdraw;
+            document.getElementById('editTermStatus').value = btn.dataset.status;
+        }
+
+        (function () {
+            const tzInput = document.getElementById('termTzOffset');
+            if (tzInput) tzInput.value = new Date().getTimezoneOffset();
+
+            const form = document.getElementById('createTermForm');
+            const startEl = document.getElementById('regStartInput');
+            const endEl = document.getElementById('regEndInput');
+            const wdEl = document.getElementById('withdrawInput');
+            const endErr = document.getElementById('regEndClientError');
+            const wdErr = document.getElementById('withdrawClientError');
+
+            form?.addEventListener('submit', function (e) {
+                if (tzInput) tzInput.value = new Date().getTimezoneOffset();
+
+                let valid = true;
+                if (startEl.value && endEl.value && endEl.value <= startEl.value) {
+                    endErr.textContent = 'Registration End Date must be after Start Date.';
+                    valid = false;
+                }
+                if (startEl.value && wdEl.value && wdEl.value < startEl.value) {
+                    wdErr.textContent = 'Withdrawal Deadline cannot be before Registration Start Date.';
+                    valid = false;
+                }
+                if (!valid) e.preventDefault();
+            });
+        })();
+    </script>
+}

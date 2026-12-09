@@ -1,8 +1,9 @@
-﻿using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using UCEMS.Core.Constants;
 using UCEMS.Core.Entities;
 using UCEMS.Core.Services.Interfaces;
+using UCEMS.Web.ViewModels;
 
 namespace UCEMS.Web.Controllers;
 
@@ -16,40 +17,115 @@ public class TermsController : Controller
     public TermsController(IAcademicTermService terms) => _terms = terms;
 
     /// <summary>
-    /// Lists all terms, newest first.
+    /// Lists all terms, newest first, along with the validated create-term form.
     /// </summary>
     [HttpGet]
     public async Task<IActionResult> Index(CancellationToken ct) =>
-        View(await _terms.GetAllAsync(ct));
+        View(new TermsIndexViewModel
+        {
+            Terms = await _terms.GetAllAsync(ct),
+            NewTerm = new CreateTermViewModel()
+        });
 
     /// <summary>
-    /// Creates an active term. Dates are stored as UTC.
+    /// Creates an active term. Browser-local datetime-local values are converted accurately to UTC using
+    /// <see cref="CreateTermViewModel.TimezoneOffsetMinutes"/> so newly created terms open immediately as expected.
     /// </summary>
-    /// <param name="termName">Unique term name, e.g. "Spring 2026".</param>
-    /// <param name="registrationStartDate">First day students can submit requests.</param>
-    /// <param name="registrationEndDate">Last day students can submit requests; must be after the start date.</param>
-    /// <param name="withdrawalDeadline">Last day students can withdraw; cannot be before the start date.</param>
-    /// <param name="ct">Cancellation token.</param>
     [HttpPost, ValidateAntiForgeryToken]
-    public async Task<IActionResult> Create(
-        string termName, DateTime registrationStartDate, DateTime registrationEndDate, DateTime withdrawalDeadline, CancellationToken ct)
+    public async Task<IActionResult> Create([Bind(Prefix = "NewTerm")] CreateTermViewModel model, CancellationToken ct)
     {
-        if (string.IsNullOrWhiteSpace(termName))
+        if (!ModelState.IsValid)
         {
-            TempData["Error"] = "Term name is required.";
+            return View(nameof(Index), new TermsIndexViewModel
+            {
+                Terms = await _terms.GetAllAsync(ct),
+                NewTerm = model
+            });
+        }
+
+        var term = new AcademicTerm
+        {
+            TermName = model.TermName.Trim(),
+            RegistrationStartDate = EnrollmentWindowHelper.NormalizeToUtc(model.RegistrationStartDate!.Value, model.TimezoneOffsetMinutes),
+            RegistrationEndDate = EnrollmentWindowHelper.NormalizeToUtc(model.RegistrationEndDate!.Value, model.TimezoneOffsetMinutes),
+            WithdrawalDeadline = EnrollmentWindowHelper.NormalizeToUtc(model.WithdrawalDeadline!.Value, model.TimezoneOffsetMinutes),
+            EnrollmentStatus = TermEnrollmentStatus.Normalize(model.EnrollmentStatus) ?? TermEnrollmentStatus.Open,
+            IsActive = true
+        };
+
+        var res = await _terms.CreateTermAsync(term, ct);
+        if (!res.Succeeded)
+        {
+            if (res.Message.Contains("already exists", StringComparison.OrdinalIgnoreCase)
+                || res.Message.Contains("Term Name", StringComparison.OrdinalIgnoreCase))
+            {
+                ModelState.AddModelError("NewTerm.TermName", res.Message);
+            }
+            else if (res.Message.Contains("End Date", StringComparison.OrdinalIgnoreCase))
+            {
+                ModelState.AddModelError("NewTerm.RegistrationEndDate", res.Message);
+            }
+            else if (res.Message.Contains("Withdrawal", StringComparison.OrdinalIgnoreCase))
+            {
+                ModelState.AddModelError("NewTerm.WithdrawalDeadline", res.Message);
+            }
+            else if (res.Message.Contains("Upcoming", StringComparison.OrdinalIgnoreCase)
+                || res.Message.Contains("Enrollment Status", StringComparison.OrdinalIgnoreCase))
+            {
+                ModelState.AddModelError("NewTerm.EnrollmentStatus", res.Message);
+            }
+            else
+            {
+                ModelState.AddModelError(string.Empty, res.Message);
+            }
+
+            return View(nameof(Index), new TermsIndexViewModel
+            {
+                Terms = await _terms.GetAllAsync(ct),
+                NewTerm = model
+            });
+        }
+
+        TempData["Success"] = res.Message;
+        return RedirectToAction(nameof(Index));
+    }
+
+    /// <summary>
+    /// Updates an existing academic term's name, dates, and enrollment status.
+    /// </summary>
+    [HttpPost, ValidateAntiForgeryToken]
+    public async Task<IActionResult> Edit(EditTermViewModel model, CancellationToken ct)
+    {
+        if (!ModelState.IsValid)
+        {
+            var firstError = ModelState.Values.SelectMany(v => v.Errors).FirstOrDefault()?.ErrorMessage
+                ?? "Please fill in all required term fields.";
+            TempData["Error"] = firstError;
             return RedirectToAction(nameof(Index));
         }
 
         var term = new AcademicTerm
         {
-            TermName = termName,
-            RegistrationStartDate = DateTime.SpecifyKind(registrationStartDate, DateTimeKind.Utc),
-            RegistrationEndDate = DateTime.SpecifyKind(registrationEndDate, DateTimeKind.Utc),
-            WithdrawalDeadline = DateTime.SpecifyKind(withdrawalDeadline, DateTimeKind.Utc),
-            IsActive = true
+            TermId = model.TermId,
+            TermName = model.TermName.Trim(),
+            RegistrationStartDate = EnrollmentWindowHelper.NormalizeToUtc(model.RegistrationStartDate!.Value, model.TimezoneOffsetMinutes),
+            RegistrationEndDate = EnrollmentWindowHelper.NormalizeToUtc(model.RegistrationEndDate!.Value, model.TimezoneOffsetMinutes),
+            WithdrawalDeadline = EnrollmentWindowHelper.NormalizeToUtc(model.WithdrawalDeadline!.Value, model.TimezoneOffsetMinutes),
+            EnrollmentStatus = TermEnrollmentStatus.Normalize(model.EnrollmentStatus) ?? TermEnrollmentStatus.Open
         };
 
-        var res = await _terms.CreateTermAsync(term, ct);
+        var res = await _terms.UpdateTermAsync(term, ct);
+        TempData[res.Succeeded ? "Success" : "Error"] = res.Message;
+        return RedirectToAction(nameof(Index));
+    }
+
+    /// <summary>
+    /// Updates an academic term's enrollment status (Upcoming, Open, or Closed).
+    /// </summary>
+    [HttpPost, ValidateAntiForgeryToken]
+    public async Task<IActionResult> UpdateStatus(int id, string enrollmentStatus, CancellationToken ct)
+    {
+        var res = await _terms.UpdateEnrollmentStatusAsync(id, enrollmentStatus, ct);
         TempData[res.Succeeded ? "Success" : "Error"] = res.Message;
         return RedirectToAction(nameof(Index));
     }

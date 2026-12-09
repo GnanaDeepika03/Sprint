@@ -1,11 +1,14 @@
-﻿@model AdminDashboardViewModel
+@model AdminDashboardViewModel
 @{
     ViewData["Title"] = "Admin Overview";
 }
 
 <div class="d-flex flex-wrap justify-content-between align-items-center mb-4 gap-2">
     <h3 class="fw-bold mb-0">Academic Administration Overview</h3>
-    <a asp-controller="CoursesAndBatches" asp-action="Upsert" class="btn-uc-primary text-decoration-none">+ Add Course &amp; Batch</a>
+    <div class="d-flex gap-2">
+        <a asp-controller="CoursesAndBatches" asp-action="CreateCourse" class="btn btn-outline-primary text-decoration-none">+ New Course</a>
+        <a asp-controller="CoursesAndBatches" asp-action="Upsert" class="btn-uc-primary text-decoration-none">+ Add Batch</a>
+    </div>
 </div>
 
 <div class="row g-3 mb-4">

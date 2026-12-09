@@ -1,0 +1,67 @@
+@model CreateCourseViewModel
+@{
+    ViewData["Title"] = "Create New Course";
+    var courses = ViewBag.Courses as List<Course> ?? new();
+}
+<div class="uc-card mx-auto" style="max-width:680px;">
+    <div class="d-flex justify-content-between align-items-center mb-3">
+        <h4 class="fw-bold mb-0">Create Course</h4>
+        <a asp-action="Upsert" class="btn btn-sm btn-outline-secondary">← Back</a>
+    </div>
+
+    <form asp-action="CreateCourse" method="post" id="createCourseForm" novalidate>
+        <div asp-validation-summary="ModelOnly" class="alert alert-danger py-2 small"></div>
+
+        <div class="row g-3 mb-4">
+            <div class="col-md-4">
+                <label asp-for="CourseCode" class="form-label small fw-semibold">Course ID</label>
+                <input asp-for="CourseCode" id="courseCodeInput" class="form-control font-monospace text-uppercase" placeholder="CS-305" />
+                <span asp-validation-for="CourseCode" class="text-danger small d-block mt-1"></span>
+            </div>
+            <div class="col-md-8">
+                <label asp-for="CourseTitle" class="form-label small fw-semibold">Course Title</label>
+                <input asp-for="CourseTitle" class="form-control" placeholder="Distributed Systems" />
+                <span asp-validation-for="CourseTitle" class="text-danger small d-block mt-1"></span>
+            </div>
+            <div class="col-md-4">
+                <label asp-for="Credits" class="form-label small fw-semibold">Credits</label>
+                <input asp-for="Credits" type="number" min="1" max="10" class="form-control" />
+                <span asp-validation-for="Credits" class="text-danger small d-block mt-1"></span>
+            </div>
+            <div class="col-md-8">
+                <label asp-for="PrerequisiteCourseId" class="form-label small fw-semibold">Prerequisite (Optional)</label>
+                <select asp-for="PrerequisiteCourseId" class="form-select">
+                    <option value="">-- None --</option>
+                    @foreach (var c in courses)
+                    {
+                        <option value="@c.CourseId">@c.CourseCode — @c.CourseTitle</option>
+                    }
+                </select>
+                <span asp-validation-for="PrerequisiteCourseId" class="text-danger small d-block mt-1"></span>
+            </div>
+            <div class="col-12">
+                <label asp-for="Description" class="form-label small fw-semibold">Description (Optional)</label>
+                <textarea asp-for="Description" rows="2" class="form-control"></textarea>
+                <span asp-validation-for="Description" class="text-danger small d-block mt-1"></span>
+            </div>
+        </div>
+
+        <div class="d-flex justify-content-end gap-2">
+            <a asp-action="Index" class="btn btn-outline-secondary">Cancel</a>
+            <button type="submit" class="btn-uc-primary">Create Course</button>
+        </div>
+    </form>
+</div>
+
+@section Scripts {
+    <partial name="_ValidationScriptsPartial" />
+    <script>
+        const cc = document.getElementById('courseCodeInput');
+        if (cc) {
+            cc.addEventListener('blur', () => { cc.value = cc.value.trim().toUpperCase(); });
+            document.getElementById('createCourseForm')?.addEventListener('submit', () => {
+                cc.value = cc.value.trim().toUpperCase();
+            });
+        }
+    </script>
+}
