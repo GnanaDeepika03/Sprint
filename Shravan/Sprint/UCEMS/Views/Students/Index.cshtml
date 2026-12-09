@@ -2,32 +2,64 @@
 @{
     ViewData["Title"] = "Student Accounts";
     var courses = ViewBag.AllCourses as List<Course> ?? new();
+    var completedByStudent = ViewBag.CompletedByStudent as Dictionary<string, List<string>> ?? new();
+    string[] grades = { "A+", "A", "A-", "B+", "B", "B-", "C+", "C", "C-", "D+", "D", "P" };
 }
 <h3 class="fw-bold mb-3">Student Accounts &amp; Prerequisites</h3>
 
 <div class="uc-card p-0 overflow-hidden">
     <div class="table-responsive">
         <table class="uc-table">
-            <thead><tr><th>Student</th><th>Roll No.</th><th class="text-center">Account</th><th>Add Completed Course</th><th class="text-end">Status Action</th></tr></thead>
+            <thead>
+                <tr>
+                    <th>Student</th>
+                    <th>Student ID</th>
+                    <th>Completed Courses</th>
+                    <th class="text-center">Account</th>
+                    <th>Add Completed Course</th>
+                    <th class="text-end">Status Action</th>
+                </tr>
+            </thead>
             <tbody>
                 @foreach (var s in Model)
                 {
+                    var done = completedByStudent.TryGetValue(s.Id, out var list) ? list : new List<string>();
                     <tr>
                         <td><strong>@s.FullName</strong><div class="small text-muted">@s.Email</div></td>
-                        <td class="font-monospace small">@(s.StudentRollNumber ?? "--")</td>
+                        <td class="font-monospace small fw-semibold">@(s.StudentRollNumber ?? "--")</td>
+                        <td class="small">
+                            @if (!done.Any())
+                            {
+                                <span class="text-muted">None</span>
+                            }
+                            else
+                            {
+                                foreach (var item in done)
+                                {
+                                    <span class="badge bg-success-subtle text-success border border-success-subtle me-1">@item</span>
+                                }
+                            }
+                        </td>
                         <td class="text-center"><span class="uc-badge @(s.IsActive ? "uc-badge-confirmed" : "uc-badge-rejected")">@(s.IsActive ? "Active" : "Inactive")</span></td>
                         <td>
-                            <form asp-action="AddCompletedCourse" method="post" class="d-flex gap-1">
+                            <form asp-action="AddCompletedCourse" method="post" class="d-flex gap-1 align-items-center" onsubmit="return validateCompletedForm(this);">
                                 <input type="hidden" name="studentId" value="@s.Id" />
-                                <select name="courseId" class="form-select form-select-sm" style="max-width:150px;">
+                                <select name="courseId" class="form-select form-select-sm" style="min-width:200px;max-width:240px;" required>
+                                    <option value="">-- Select Course --</option>
                                     @foreach (var c in courses)
                                     {
-                                        <option value="@c.CourseId">@c.CourseCode</option>
+                                        <option value="@c.CourseId">@c.CourseCode — @c.CourseTitle@(!c.IsActive ? " (Inactive)" : "")</option>
                                     }
                                 </select>
-                                <input name="grade" value="A" class="form-control form-control-sm" style="max-width:60px;" />
+                                <select name="grade" class="form-select form-select-sm" style="max-width:75px;" required>
+                                    @foreach (var g in grades)
+                                    {
+                                        <option value="@g" selected="@(g == "A")">@g</option>
+                                    }
+                                </select>
                                 <button type="submit" class="btn btn-sm btn-outline-primary">Add</button>
                             </form>
+                            <div class="text-danger small mt-1 d-none completed-err">Please select a course and grade.</div>
                         </td>
                         <td class="text-end">
                             <form asp-action="ToggleActive" asp-route-id="@s.Id" method="post">
@@ -40,3 +72,21 @@
         </table>
     </div>
 </div>
+
+@section Scripts {
+    <script>
+        function validateCompletedForm(form) {
+            const course = form.querySelector('select[name="courseId"]');
+            const grade = form.querySelector('select[name="grade"]');
+            const err = form.parentElement.querySelector('.completed-err');
+            if (!course.value || !grade.value) {
+                course.classList.toggle('is-invalid', !course.value);
+                err?.classList.remove('d-none');
+                return false;
+            }
+            course.classList.remove('is-invalid');
+            err?.classList.add('d-none');
+            return true;
+        }
+    </script>
+}
