@@ -22,14 +22,30 @@ public class EnrollmentReviewService : IEnrollmentReviewService
 
     /// <inheritdoc/>
     public async Task<List<EnrollmentRequest>> GetPendingReviewsAsync(CancellationToken ct = default) =>
-        await _db.EnrollmentRequests
+        await GetReviewsAsync(termId: null, status: EnrollmentStatus.PendingReview, ct);
+
+    /// <inheritdoc/>
+    public async Task<List<EnrollmentRequest>> GetReviewsAsync(int? termId = null, string? status = null, CancellationToken ct = default)
+    {
+        var query = _db.EnrollmentRequests
             .AsNoTracking()
             .Include(r => r.Student)
             .Include(r => r.Batch).ThenInclude(b => b.Course)
             .Include(r => r.Batch).ThenInclude(b => b.Term)
-            .Where(r => r.Status == EnrollmentStatus.PendingReview)
-            .OrderBy(r => r.SubmittedAt)
+            .Include(r => r.ReviewedByAdmin)
+            .Where(r => r.Status != EnrollmentStatus.Draft);
+
+        if (termId.HasValue)
+            query = query.Where(r => r.Batch.TermId == termId.Value);
+
+        if (!string.IsNullOrWhiteSpace(status) && !string.Equals(status, "All", StringComparison.OrdinalIgnoreCase))
+            query = query.Where(r => r.Status == status);
+
+        return await query
+            .OrderByDescending(r => r.Batch.Term.RegistrationStartDate)
+            .ThenBy(r => r.SubmittedAt)
             .ToListAsync(ct);
+    }
 
     /// <inheritdoc/>
     public async Task<ServiceResult<string>> ProcessSubmissionAsync(Guid submissionIdentifier, CancellationToken ct = default)
@@ -123,7 +139,8 @@ public class EnrollmentReviewService : IEnrollmentReviewService
 
                 if (approve)
                 {
-                    var check = await _eligibility.ValidateEligibilityAsync(request.StudentId, request.BatchId, request.EnrollmentId, ct);
+                    var check = await _eligibility.ValidateEligibilityForAdminReviewAsync(
+                        request.StudentId, request.BatchId, request.EnrollmentId, ct);
                     if (!check.Succeeded)
                         return ServiceResult.Fail(check.Message);
 

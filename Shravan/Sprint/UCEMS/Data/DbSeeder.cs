@@ -9,12 +9,10 @@ namespace UCEMS.Web.Data;
 public static class DbSeeder
 {
     /// <summary>
-    /// Seeds roles, the first Academic Admin and, if no terms exist, the sample term with the CS-101 / CS-210 scenario.
+    /// Seeds roles, the first Academic Admin, predefined university courses with fixed Course IDs,
+    /// and if no terms exist, the sample term with the CS-101 / CS-210 scenario.
     /// Safe to run on every startup; existing data is not duplicated.
     /// </summary>
-    /// <param name="services">Root service provider; a scope is created internally.</param>
-    /// <param name="config">Configuration providing <c>SeedAdmin:Email</c> and <c>SeedAdmin:Password</c>. The admin is skipped if no password is set.</param>
-    /// <exception cref="InvalidOperationException">if <see cref="ApplicationDbContext"/> or Identity services are not registered.</exception>
     public static async Task SeedAsync(IServiceProvider services, IConfiguration config)
     {
         using var scope = services.CreateScope();
@@ -46,7 +44,55 @@ public static class DbSeeder
             if (res.Succeeded) await userManager.AddToRoleAsync(admin, AppRoles.AcademicAdmin);
         }
 
-        // 3. Seed Sample Term & CS-210 Scenario (only if empty)
+        // 3. Seed Predefined Master Courses (fixed Course IDs for Admin dropdown selection)
+        var predefinedCourses = new[]
+        {
+            new { Code = "CS-101", Title = "Intro to Computer Science", Credits = 3, Prereq = (string?)null },
+            new { Code = "CS-210", Title = "Cloud Architecture", Credits = 4, Prereq = (string?)"CS-101" },
+            new { Code = "CS-305", Title = "Distributed Systems", Credits = 4, Prereq = (string?)"CS-101" },
+            new { Code = "MECH-101", Title = "Engineering Mechanics", Credits = 3, Prereq = (string?)null },
+            new { Code = "MECH-201", Title = "Thermodynamics", Credits = 4, Prereq = (string?)"MECH-101" },
+            new { Code = "EE-101", Title = "Fundamentals of Electrical Engineering", Credits = 3, Prereq = (string?)null },
+            new { Code = "MATH-201", Title = "Linear Algebra & Probability", Credits = 3, Prereq = (string?)null }
+        };
+
+        var existingCodes = await db.Courses.AsNoTracking().Select(c => c.CourseCode).ToListAsync();
+        var addedAnyCourse = false;
+        foreach (var item in predefinedCourses)
+        {
+            if (!existingCodes.Contains(item.Code, StringComparer.OrdinalIgnoreCase))
+            {
+                db.Courses.Add(new Course
+                {
+                    CourseCode = item.Code,
+                    CourseTitle = item.Title,
+                    Credits = item.Credits,
+                    IsActive = true
+                });
+                addedAnyCourse = true;
+            }
+        }
+        if (addedAnyCourse)
+            await db.SaveChangesAsync();
+
+        // Ensure predefined prerequisites exist
+        var courseMap = await db.Courses.AsNoTracking().ToDictionaryAsync(c => c.CourseCode, c => c.CourseId, StringComparer.OrdinalIgnoreCase);
+        var addedAnyPrereq = false;
+        foreach (var item in predefinedCourses.Where(p => p.Prereq is not null))
+        {
+            if (courseMap.TryGetValue(item.Code, out var cid) && courseMap.TryGetValue(item.Prereq!, out var reqId))
+            {
+                if (!await db.CoursePrerequisites.AnyAsync(p => p.CourseId == cid && p.RequiredCourseId == reqId))
+                {
+                    db.CoursePrerequisites.Add(new CoursePrerequisite { CourseId = cid, RequiredCourseId = reqId });
+                    addedAnyPrereq = true;
+                }
+            }
+        }
+        if (addedAnyPrereq)
+            await db.SaveChangesAsync();
+
+        // 4. Seed Sample Term & CS-210 Scenario (only if no terms exist)
         if (!await db.AcademicTerms.AnyAsync())
         {
             var term = new AcademicTerm
@@ -55,24 +101,19 @@ public static class DbSeeder
                 RegistrationStartDate = DateTime.UtcNow.AddDays(-5),
                 RegistrationEndDate = DateTime.UtcNow.AddDays(30),
                 WithdrawalDeadline = DateTime.UtcNow.AddDays(45),
-                IsActive = true
+                IsActive = true,
+                EnrollmentStatus = TermEnrollmentStatus.Open
             };
             db.AcademicTerms.Add(term);
-
-            var cs101 = new Course { CourseCode = "CS-101", CourseTitle = "Intro to Computer Science", Credits = 3, IsActive = true };
-            var cs210 = new Course { CourseCode = "CS-210", CourseTitle = "Cloud Architecture", Credits = 4, IsActive = true };
-            db.Courses.AddRange(cs101, cs210);
             await db.SaveChangesAsync();
-
-            db.CoursePrerequisites.Add(new CoursePrerequisite { CourseId = cs210.CourseId, RequiredCourseId = cs101.CourseId });
 
             var batch = new CourseBatch
             {
-                CourseId = cs210.CourseId,
+                CourseId = courseMap["CS-210"],
                 TermId = term.TermId,
                 BatchCode = "B-01",
                 InstructorName = "Dr. A. Rao",
-                MaxCapacity = 1, // 1 seat left — matches Case Study CS-210 test!
+                MaxCapacity = 1, // 1 seat left - matches Case Study CS-210 test!
                 EnrolledCount = 0,
                 RequiresManualApproval = false
             };

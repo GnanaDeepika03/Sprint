@@ -34,6 +34,14 @@ public class EnrollmentService : IEnrollmentService
             .ToListAsync(ct);
 
     /// <inheritdoc/>
+    public async Task<EnrollmentRequest?> GetStudentEnrollmentByIdAsync(string studentId, int enrollmentId, CancellationToken ct = default) =>
+        await _db.EnrollmentRequests
+            .AsNoTracking()
+            .Include(r => r.Batch).ThenInclude(b => b.Course)
+            .Include(r => r.Batch).ThenInclude(b => b.Term)
+            .FirstOrDefaultAsync(r => r.EnrollmentId == enrollmentId && r.StudentId == studentId, ct);
+
+    /// <inheritdoc/>
     public async Task<ServiceResult<int>> CreateDraftAsync(string studentId, int batchId, CancellationToken ct = default)
     {
         var batchExists = await _db.CourseBatches.AnyAsync(b => b.BatchId == batchId && b.Course.IsActive, ct);
@@ -98,6 +106,7 @@ public class EnrollmentService : IEnrollmentService
         string studentId, int enrollmentId, Stream? evidenceStream, string? evidenceFileName, CancellationToken ct = default)
     {
         var request = await _db.EnrollmentRequests
+            .Include(r => r.Batch).ThenInclude(b => b.Course)
             .Include(r => r.Batch).ThenInclude(b => b.Term)
             .FirstOrDefaultAsync(r => r.EnrollmentId == enrollmentId && r.StudentId == studentId, ct);
 
@@ -105,7 +114,10 @@ public class EnrollmentService : IEnrollmentService
         if (request.Status != EnrollmentStatus.Draft) return ServiceResult<Guid>.Fail("Only Draft requests can be submitted.");
 
         var nowUtc = DateTime.UtcNow;
-        if (nowUtc < request.Batch.Term.RegistrationStartDate || nowUtc > request.Batch.Term.RegistrationEndDate)
+        if (!request.Batch.Course.IsActive || !request.Batch.Term.IsActive)
+            return ServiceResult<Guid>.Fail("Selected course or term is not active.");
+
+        if (!EnrollmentWindowHelper.IsTermRegistrationOpen(request.Batch.Term, nowUtc))
             return ServiceResult<Guid>.Fail("Registration window is closed.");
 
         // Step 1: Upload optional evidence FIRST (so Event Grid doesn't fire prematurely)

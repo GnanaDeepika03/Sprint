@@ -14,8 +14,17 @@ public class EnrollmentEligibilityService : IEnrollmentEligibilityService
     public EnrollmentEligibilityService(ApplicationDbContext db) => _db = db;
 
     /// <inheritdoc/>
-    public async Task<ServiceResult> ValidateEligibilityAsync(
-        string studentId, int batchId, int? ignoreEnrollmentId = null, CancellationToken ct = default)
+    public Task<ServiceResult> ValidateEligibilityAsync(
+        string studentId, int batchId, int? ignoreEnrollmentId = null, CancellationToken ct = default) =>
+        ValidateCoreAsync(studentId, batchId, ignoreEnrollmentId, enforceRegistrationWindow: true, ct);
+
+    /// <inheritdoc/>
+    public Task<ServiceResult> ValidateEligibilityForAdminReviewAsync(
+        string studentId, int batchId, int? ignoreEnrollmentId = null, CancellationToken ct = default) =>
+        ValidateCoreAsync(studentId, batchId, ignoreEnrollmentId, enforceRegistrationWindow: false, ct);
+
+    private async Task<ServiceResult> ValidateCoreAsync(
+        string studentId, int batchId, int? ignoreEnrollmentId, bool enforceRegistrationWindow, CancellationToken ct)
     {
         var nowUtc = DateTime.UtcNow;
 
@@ -32,12 +41,21 @@ public class EnrollmentEligibilityService : IEnrollmentEligibilityService
             .Include(b => b.Schedules)
             .FirstOrDefaultAsync(b => b.BatchId == batchId, ct);
 
-        if (batch is null || !batch.Course.IsActive || !batch.Term.IsActive)
+        if (batch is null || !batch.Course.IsActive)
             return ServiceResult.Fail("Selected course or term is not active.");
 
-        // 3. Registration window check (UTC)
-        if (nowUtc < batch.Term.RegistrationStartDate || nowUtc > batch.Term.RegistrationEndDate)
-            return ServiceResult.Fail($"Registration for {batch.Term.TermName} is closed.");
+        if (enforceRegistrationWindow)
+        {
+            var termState = EnrollmentWindowHelper.GetTermState(batch.Term, nowUtc);
+            if (termState == RegistrationWindowState.Inactive)
+                return ServiceResult.Fail("Selected course or term is not active.");
+
+            if (termState == RegistrationWindowState.Upcoming)
+                return ServiceResult.Fail($"Registration for {batch.Term.TermName} has not opened yet (opens {batch.Term.RegistrationStartDate:dd MMM yyyy, HH:mm} UTC).");
+
+            if (termState == RegistrationWindowState.Closed)
+                return ServiceResult.Fail($"Registration for {batch.Term.TermName} is closed.");
+        }
 
         // 4. Prerequisite check
         var requiredCourseIds = batch.Course.Prerequisites.Select(p => p.RequiredCourseId).ToList();

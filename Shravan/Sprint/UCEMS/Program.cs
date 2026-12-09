@@ -1,23 +1,19 @@
+using System.Security.Claims;
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using UCEMS.Core.Data;
 using UCEMS.Core.Entities;
 using UCEMS.Core.Extensions;
-using UCEMS.Core.Services;
-using UCEMS.Core.Services.Interfaces;
 using UCEMS.Web.Data;
 
 var builder = WebApplication.CreateBuilder(args);
 
-// 1. Database (EF Core 9 Code First)
-//builder.Services.AddDbContext<ApplicationDbContext>(options =>
-//    options.UseSqlServer(builder.Configuration.GetConnectionString("DefaultConnection")));
-
+// 1. Database & Core Services (EF Core 9 Code First)
 builder.Services.AddUcemsCore(builder.Configuration);
 
-
-
-// 2. ASP.NET Core Identity (Fresher-friendly, secure defaults)
+// 2. ASP.NET Core Identity
 builder.Services.AddIdentity<ApplicationUser, IdentityRole>(options =>
 {
     options.Password.RequiredLength = 8;
@@ -35,7 +31,13 @@ builder.Services.AddIdentity<ApplicationUser, IdentityRole>(options =>
 .AddEntityFrameworkStores<ApplicationDbContext>()
 .AddDefaultTokenProviders();
 
-// 3. Cookie Authentication Settings (Section 4.3)
+// Revalidate security stamp immediately on every request so deactivations and password changes take effect at once.
+builder.Services.Configure<SecurityStampValidatorOptions>(options =>
+{
+    options.ValidationInterval = TimeSpan.Zero;
+});
+
+// 3. Cookie Authentication Settings + Immediate Account Status Enforcement
 builder.Services.ConfigureApplicationCookie(options =>
 {
     options.Cookie.HttpOnly = true;
@@ -45,36 +47,78 @@ builder.Services.ConfigureApplicationCookie(options =>
     options.SlidingExpiration = true;
     options.LoginPath = "/Account/Login";
     options.AccessDeniedPath = "/Account/AccessDenied";
+
+    options.Events = new CookieAuthenticationEvents
+    {
+        OnValidatePrincipal = async context =>
+        {
+            var userId = context.Principal?.FindFirstValue(ClaimTypes.NameIdentifier);
+            if (!string.IsNullOrEmpty(userId))
+            {
+                var db = context.HttpContext.RequestServices.GetRequiredService<ApplicationDbContext>();
+                var userState = await db.Users
+                    .AsNoTracking()
+                    .Where(u => u.Id == userId)
+                    .Select(u => new { u.IsActive })
+                    .FirstOrDefaultAsync(context.HttpContext.RequestAborted);
+
+                if (userState is null || !userState.IsActive)
+                {
+                    context.HttpContext.Items["AccountDeactivated"] = true;
+                    context.RejectPrincipal();
+                    await context.HttpContext.SignOutAsync(IdentityConstants.ApplicationScheme);
+                    return;
+                }
+            }
+
+            await SecurityStampValidator.ValidatePrincipalAsync(context);
+        },
+        OnRedirectToLogin = context =>
+        {
+            var isAjax = string.Equals(context.Request.Headers["X-Requested-With"], "XMLHttpRequest", StringComparison.OrdinalIgnoreCase)
+                || context.Request.Headers.Accept.Any(a => a?.Contains("application/json", StringComparison.OrdinalIgnoreCase) == true);
+
+            if (context.HttpContext.Items.ContainsKey("AccountDeactivated"))
+            {
+                if (isAjax)
+                {
+                    context.Response.StatusCode = StatusCodes.Status401Unauthorized;
+                    return context.Response.WriteAsJsonAsync(new
+                    {
+                        deactivated = true,
+                        message = "Your account has been deactivated by an administrator.",
+                        redirectUrl = "/Account/Login?deactivated=true"
+                    });
+                }
+
+                context.Response.Redirect("/Account/Login?deactivated=true");
+                return Task.CompletedTask;
+            }
+
+            if (isAjax)
+            {
+                context.Response.StatusCode = StatusCodes.Status401Unauthorized;
+                return Task.CompletedTask;
+            }
+
+            context.Response.Redirect(context.RedirectUri);
+            return Task.CompletedTask;
+        }
+    };
 });
-
-// 4. Register Application Services (Scoped for DB services)
-//builder.Services.AddScoped<ICourseCatalogService, CourseCatalogService>();
-//builder.Services.AddScoped<IEnrollmentEligibilityService, EnrollmentEligibilityService>();
-//builder.Services.AddScoped<IEnrollmentService, EnrollmentService>();
-//builder.Services.AddScoped<IEnrollmentReviewService, EnrollmentReviewService>();
-//builder.Services.AddScoped<IReportingService, ReportingService>();
-
-//// [AZURE HOOK] On Day 4, replace LocalStubBlobStorageService with AzureBlobStorageService!
-//builder.Services.AddScoped<IBlobStorageService, LocalStubBlobStorageService>();
-
 
 builder.Services.AddControllersWithViews();
 
 var app = builder.Build();
 
-// 5. Global Exception Handling -> Common Error Page
-//if (!app.Environment.IsDevelopment())
-//{
-//    app.UseExceptionHandler("/Home/Error");
-//    app.UseHsts();
-//}
+// 4. Global Exception Handling -> Common Error Page
 app.UseExceptionHandler("/Home/Error");
 app.UseStatusCodePagesWithReExecute("/Home/StatusCode", "?code={0}");
 
 app.UseHttpsRedirection();
 app.UseStaticFiles();
 
-// 6. EXACT Middleware Order: Routing -> Authentication -> Authorization
+// 5. EXACT Middleware Order: Routing -> Authentication -> Authorization
 app.UseRouting();
 app.UseAuthentication();
 app.UseAuthorization();
@@ -83,7 +127,7 @@ app.MapControllerRoute(
     name: "default",
     pattern: "{controller=Account}/{action=Login}/{id?}");
 
-// 7. Seed Roles, Admin & Sample Data
+// 6. Seed Roles, Admin & Predefined Course Data
 await DbSeeder.SeedAsync(app.Services, app.Configuration);
 
 app.Run();

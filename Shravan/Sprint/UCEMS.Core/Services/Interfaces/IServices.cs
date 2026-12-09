@@ -1,4 +1,4 @@
-﻿using UCEMS.Core.DTOs;
+using UCEMS.Core.DTOs;
 using UCEMS.Core.Entities;
 
 namespace UCEMS.Core.Services.Interfaces;
@@ -16,6 +16,7 @@ public interface ICourseCatalogService
     /// <param name="ct">Cancellation token.</param>
     Task<List<CourseBatch>> GetActiveCatalogAsync(string? search, bool onlyAvailable, CancellationToken ct = default);
     Task<List<Course>> GetAllCoursesAsync(CancellationToken ct = default);
+    Task<List<Course>> GetActiveCoursesAsync(CancellationToken ct = default);
     Task<List<AcademicTerm>> GetAllTermsAsync(CancellationToken ct = default);
 
     /// <summary>
@@ -49,8 +50,13 @@ public interface ICourseCatalogService
     /// <param name="batch">The batch to create.</param>
     /// <param name="schedules">Time slots; each must end after it starts.</param>
     /// <param name="ct">Cancellation token.</param>
-    /// <returns>The new batch id, or a failure if the batch code already exists in the term or a slot is invalid.</returns>
+    /// <returns>The new batch id, or a failure if the batch code already exists in the course/term or a slot is invalid.</returns>
     Task<ServiceResult<int>> CreateBatchAsync(CourseBatch batch, List<BatchSchedule> schedules, CancellationToken ct = default);
+
+    /// <summary>
+    /// Updates an existing batch and replaces its schedule slots.
+    /// </summary>
+    Task<ServiceResult> UpdateBatchAsync(CourseBatch batch, List<BatchSchedule> schedules, CancellationToken ct = default);
 }
 
 /// <summary>
@@ -69,6 +75,12 @@ public interface IEnrollmentEligibilityService
     /// <param name="ct">Cancellation token.</param>
     /// <returns>Success with "Eligible", or a failure whose message explains the broken rule.</returns>
     Task<ServiceResult> ValidateEligibilityAsync(string studentId, int batchId, int? ignoreEnrollmentId = null, CancellationToken ct = default);
+
+    /// <summary>
+    /// Validates eligibility for an already-submitted request during admin approval across current or previous academic terms
+    /// (checks active student, active course, prerequisites, duplicates, schedule overlap, and remaining capacity).
+    /// </summary>
+    Task<ServiceResult> ValidateEligibilityForAdminReviewAsync(string studentId, int batchId, int? ignoreEnrollmentId = null, CancellationToken ct = default);
 }
 
 /// <summary>
@@ -110,6 +122,11 @@ public interface IEnrollmentService
     /// Gets all requests of the student with course and term details, newest first.
     /// </summary>
     Task<List<EnrollmentRequest>> GetStudentEnrollmentsAsync(string studentId, CancellationToken ct = default);
+
+    /// <summary>
+    /// Gets a single enrollment request belonging to the student, or <c>null</c> if not found or owned by another student.
+    /// </summary>
+    Task<EnrollmentRequest?> GetStudentEnrollmentByIdAsync(string studentId, int enrollmentId, CancellationToken ct = default);
 
     /// <summary>
     /// Creates a <c>Draft</c> request with a new submission identifier and records it in history.
@@ -164,9 +181,14 @@ public interface IEnrollmentService
 public interface IEnrollmentReviewService
 {
     /// <summary>
-    /// Gets requests waiting for admin review, oldest first.
+    /// Gets requests waiting for admin review across all academic terms, oldest first.
     /// </summary>
     Task<List<EnrollmentRequest>> GetPendingReviewsAsync(CancellationToken ct = default);
+
+    /// <summary>
+    /// Gets enrollment requests for admin review across all academic terms, optionally filtered by term and status.
+    /// </summary>
+    Task<List<EnrollmentRequest>> GetReviewsAsync(int? termId = null, string? status = null, CancellationToken ct = default);
 
     /// <summary>
     /// Processes a submitted request: rejects it, moves it to <c>PendingReview</c> (manual-approval batches),

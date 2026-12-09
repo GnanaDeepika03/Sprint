@@ -52,4 +52,40 @@ document.addEventListener("DOMContentLoaded", () => {
             label.style.color = "#166534";
         }
     }
+
+    // Immediate logout detection in open browser tabs if an admin deactivates the signed-in account.
+    if (document.body?.dataset?.authenticated === "true") {
+        let checkingSession = false;
+        const verifySessionActive = async () => {
+            if (checkingSession) return;
+            checkingSession = true;
+            try {
+                const resp = await fetch("/Account/SessionStatus", {
+                    method: "GET",
+                    credentials: "same-origin",
+                    headers: {
+                        "Accept": "application/json",
+                        "X-Requested-With": "XMLHttpRequest"
+                    }
+                });
+                if (resp.status === 401) {
+                    let target = "/Account/Login?deactivated=true";
+                    try {
+                        const data = await resp.json();
+                        if (data && data.redirectUrl) target = data.redirectUrl;
+                    } catch (_) { }
+                    window.location.replace(target);
+                }
+            } catch (_) {
+                // Ignore transient network errors; next request will still enforce auth server-side.
+            } finally {
+                checkingSession = false;
+            }
+        };
+
+        setInterval(verifySessionActive, 10000);
+        document.addEventListener("visibilitychange", () => {
+            if (document.visibilityState === "visible") verifySessionActive();
+        });
+    }
 });

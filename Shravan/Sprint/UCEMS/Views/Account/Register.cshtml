@@ -1,44 +1,38 @@
-﻿@model RegisterViewModel
+@model RegisterViewModel
 @{
     Layout = "_AuthLayout";
     ViewData["Title"] = "Student Sign Up";
 }
 <div class="text-center mb-3">
     <div class="uc-monogram mx-auto mb-2" style="width:48px;height:48px;font-size:18px;">UE</div>
-    <h4 class="fw-bold mb-1" style="color:#1E3A8A;">Student Registration</h4>
-    <p class="text-muted small mb-0">Create your university enrollment account</p>
+    <h4 class="fw-bold mb-0" style="color:#1E3A8A;">Student Registration</h4>
 </div>
 
-<form asp-controller="Account" asp-action="Register" method="post">
+<form asp-controller="Account" asp-action="Register" method="post" novalidate>
     <div asp-validation-summary="ModelOnly" class="alert alert-danger py-2 small"></div>
 
-    <div class="mb-2">
+    <div class="mb-3">
         <label asp-for="FullName" class="form-label small fw-semibold">Full Name</label>
-        <input asp-for="FullName" class="form-control" placeholder="Arjun Mehta" />
-        <span asp-validation-for="FullName" class="text-danger small"></span>
+        <input asp-for="FullName" class="form-control" placeholder="Arjun Mehta" autocomplete="name" />
+        <span asp-validation-for="FullName" class="text-danger small d-block mt-1"></span>
     </div>
-    <div class="mb-2">
-        <label asp-for="StudentRollNumber" class="form-label small fw-semibold">Student Roll Number</label>
-        <input asp-for="StudentRollNumber" class="form-control" placeholder="STU-2026-0501" />
-        <span asp-validation-for="StudentRollNumber" class="text-danger small"></span>
+    <div class="mb-3">
+        <label asp-for="Email" class="form-label small fw-semibold">Email</label>
+        <input asp-for="Email" class="form-control" placeholder="name@university.edu" autocomplete="email" />
+        <span asp-validation-for="Email" class="text-danger small d-block mt-1"></span>
     </div>
-    <div class="mb-2">
-        <label asp-for="Email" class="form-label small fw-semibold">Institutional Email</label>
-        <input asp-for="Email" class="form-control" placeholder="name@university.edu" />
-        <span asp-validation-for="Email" class="text-danger small"></span>
-    </div>
-    <div class="mb-2">
+    <div class="mb-3">
         <label asp-for="Password" class="form-label small fw-semibold">Password</label>
-        <input asp-for="Password" class="form-control" placeholder="Min 8 chars (Upper, Lower, Digit, Symbol)" />
-        <span asp-validation-for="Password" class="text-danger small"></span>
+        <input asp-for="Password" class="form-control" placeholder="Min 8 chars (Upper, Lower, Digit, Symbol)" autocomplete="new-password" />
+        <span asp-validation-for="Password" class="text-danger small d-block mt-1"></span>
     </div>
     <div class="mb-3">
         <label asp-for="ConfirmPassword" class="form-label small fw-semibold">Confirm Password</label>
-        <input asp-for="ConfirmPassword" class="form-control" />
-        <span asp-validation-for="ConfirmPassword" class="text-danger small"></span>
+        <input asp-for="ConfirmPassword" class="form-control" placeholder="••••••••" autocomplete="new-password" />
+        <span asp-validation-for="ConfirmPassword" class="text-danger small d-block mt-1"></span>
     </div>
 
-    <button type="submit" class="btn-uc-primary w-100 py-2">Create Student Account</button>
+    <button type="submit" class="btn-uc-primary w-100 py-2">Create Account</button>
 </form>
 
 <div class="text-center mt-3 pt-3 border-top small">
