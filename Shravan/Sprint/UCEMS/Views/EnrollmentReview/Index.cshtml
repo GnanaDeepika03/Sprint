@@ -1,18 +1,52 @@
-﻿@model List<EnrollmentRequest>
+@model EnrollmentReviewPageViewModel
 @{
     ViewData["Title"] = "Enrollment Review Queue";
 }
 
-<div class="d-flex justify-content-between align-items-center mb-3">
-    <h3 class="fw-bold mb-0">Pending Enrollment Reviews (@Model.Count)</h3>
-    <a asp-action="Index" class="btn btn-sm btn-outline-secondary">↻ Refresh Queue</a>
+<div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
+    <h3 class="fw-bold mb-0">Enrollment Reviews (@Model.Requests.Count)</h3>
+    <a asp-action="Index" asp-route-termId="@Model.SelectedTermId" asp-route-status="@Model.SelectedStatus" class="btn btn-sm btn-outline-secondary">↻ Refresh</a>
 </div>
 
+<form method="get" class="uc-card mb-3 py-3">
+    <div class="row g-2 align-items-end">
+        <div class="col-md-5">
+            <label for="termFilter" class="form-label small fw-semibold mb-1">Academic Term</label>
+            <select id="termFilter" name="termId" class="form-select form-select-sm" onchange="this.form.submit()">
+                <option value="" selected="@(!Model.SelectedTermId.HasValue)">All Terms</option>
+                @foreach (var t in Model.Terms)
+                {
+                    var stateLabel = EnrollmentWindowHelper.GetStatusLabel(EnrollmentWindowHelper.GetTermState(t));
+                    var pendingInTerm = Model.PendingCountByTerm.TryGetValue(t.TermName, out var cnt) ? cnt : 0;
+                    <option value="@t.TermId" selected="@(Model.SelectedTermId == t.TermId)">
+                        @t.TermName (@stateLabel)@(pendingInTerm > 0 ? $" · {pendingInTerm} pending" : "")
+                    </option>
+                }
+            </select>
+        </div>
+        <div class="col-md-4">
+            <label for="statusFilter" class="form-label small fw-semibold mb-1">Status</label>
+            <select id="statusFilter" name="status" class="form-select form-select-sm" onchange="this.form.submit()">
+                <option value="@EnrollmentStatus.PendingReview" selected="@(Model.SelectedStatus == EnrollmentStatus.PendingReview)">Pending Review</option>
+                <option value="All" selected="@(Model.SelectedStatus == "All")">All Statuses</option>
+                <option value="@EnrollmentStatus.Confirmed" selected="@(Model.SelectedStatus == EnrollmentStatus.Confirmed)">Confirmed</option>
+                <option value="@EnrollmentStatus.Rejected" selected="@(Model.SelectedStatus == EnrollmentStatus.Rejected)">Rejected</option>
+                <option value="@EnrollmentStatus.Submitted" selected="@(Model.SelectedStatus == EnrollmentStatus.Submitted)">Submitted</option>
+                <option value="@EnrollmentStatus.Withdrawn" selected="@(Model.SelectedStatus == EnrollmentStatus.Withdrawn)">Withdrawn</option>
+            </select>
+        </div>
+        <div class="col-md-3 d-flex gap-2 justify-content-end">
+            <button type="submit" class="btn-uc-primary btn-sm">Filter</button>
+            <a asp-action="Index" class="btn btn-sm btn-outline-secondary">Reset</a>
+        </div>
+    </div>
+</form>
+
 <div class="uc-card p-0 overflow-hidden">
-    @if (!Model.Any())
+    @if (!Model.Requests.Any())
     {
         <div class="p-5 text-center text-muted">
-            No pending enrollment requests awaiting manual review.
+            No enrollment requests found for the selected term and status filter.
         </div>
     }
     else
@@ -22,6 +56,7 @@
                 <thead>
                     <tr>
                         <th>Student</th>
+                        <th>Academic Term</th>
                         <th>Course &amp; Batch</th>
                         <th class="text-center">Status</th>
                         <th class="text-center">Seats Left</th>
@@ -29,17 +64,33 @@
                     </tr>
                 </thead>
                 <tbody>
-                    @foreach (var r in Model)
+                    @foreach (var r in Model.Requests)
                     {
                         var left = Math.Max(0, r.Batch.MaxCapacity - r.Batch.EnrolledCount);
+                        var termState = EnrollmentWindowHelper.GetTermState(r.Batch.Term);
+                        var termBadge = termState switch
+                        {
+                            RegistrationWindowState.Open => "uc-badge-confirmed",
+                            RegistrationWindowState.Upcoming => "uc-badge-pending",
+                            RegistrationWindowState.Closed => "uc-badge-rejected",
+                            _ => "uc-badge-draft"
+                        };
                         <tr>
                             <td>
                                 <strong>@r.Student.FullName</strong>
-                                <div class="small text-muted">@r.Student.Email (@(r.Student.StudentRollNumber ?? "N/A"))</div>
+                                <div class="small text-muted">@r.Student.Email (<span class="font-monospace">@(r.Student.StudentRollNumber ?? "N/A")</span>)</div>
+                            </td>
+                            <td>
+                                <div class="fw-semibold small">@r.Batch.Term.TermName</div>
+                                <span class="uc-badge @termBadge mt-1">@EnrollmentWindowHelper.GetStatusLabel(termState)</span>
                             </td>
                             <td>
                                 <strong>@r.Batch.Course.CourseCode</strong> — @r.Batch.Course.CourseTitle
-                                <div class="small text-muted">Batch @r.Batch.BatchCode • @r.Batch.Term.TermName</div>
+                                <div class="small text-muted">Batch <span class="font-monospace">@r.Batch.BatchCode</span> • Submitted @(r.SubmittedAt?.ToString("dd MMM yyyy, HH:mm") ?? "--") UTC</div>
+                                @if (!string.IsNullOrWhiteSpace(r.DecisionReason))
+                                {
+                                    <div class="small mt-1 @(r.Status == EnrollmentStatus.Rejected ? "text-danger" : "text-muted")">@r.DecisionReason</div>
+                                }
                             </td>
                             <td class="text-center">
                                 <partial name="_StatusBadgePartial" model="r.Status" />
@@ -52,17 +103,24 @@
                                 {
                                     <a asp-action="Evidence" asp-route-id="@r.EnrollmentId" class="btn btn-sm btn-outline-secondary">Evidence</a>
                                 }
-                                <button type="button"
-                                        class="btn-uc-primary btn-sm"
-                                        data-bs-toggle="modal"
-                                        data-bs-target="#reviewModal"
-                                        data-id="@r.EnrollmentId"
-                                        data-student="@r.Student.FullName"
-                                        data-course="@r.Batch.Course.CourseCode (@r.Batch.BatchCode)"
-                                        data-left="@left"
-                                        onclick="openReviewModal(this)">
-                                    Review
-                                </button>
+                                @if (r.Status == EnrollmentStatus.PendingReview)
+                                {
+                                    <button type="button"
+                                            class="btn-uc-primary btn-sm"
+                                            data-bs-toggle="modal"
+                                            data-bs-target="#reviewModal"
+                                            data-id="@r.EnrollmentId"
+                                            data-student="@r.Student.FullName"
+                                            data-course="@r.Batch.Course.CourseCode (@r.Batch.BatchCode) — @r.Batch.Term.TermName"
+                                            data-left="@left"
+                                            onclick="openReviewModal(this)">
+                                        Review
+                                    </button>
+                                }
+                                else if (r.ReviewedByAdmin is not null)
+                                {
+                                    <span class="small text-muted">Reviewed by @r.ReviewedByAdmin.FullName</span>
+                                }
                             </td>
                         </tr>
                     }
@@ -85,19 +143,24 @@
                     <p class="small text-muted mb-3" id="revMeta"></p>
                     <div class="mb-3">
                         <label for="revReasonInput" class="form-label small fw-semibold">
-                            Decision / Rejection Reason (Mandatory for Reject)
+                            Decision / Rejection Reason (Required for Reject)
                         </label>
                         <textarea id="revReasonInput" class="form-control" rows="3" placeholder="Enter remarks or rejection reason..."></textarea>
+                        <div id="revReasonError" class="text-danger small mt-1 d-none">This field is required when rejecting a request.</div>
                     </div>
                     <div class="d-flex justify-content-end gap-2">
                         <form asp-controller="EnrollmentReview" asp-action="Reject" method="post" onsubmit="return syncReason('rejReason', true);">
                             <input type="hidden" name="EnrollmentId" id="rejId" />
                             <input type="hidden" name="Reason" id="rejReason" />
+                            <input type="hidden" name="termId" value="@Model.SelectedTermId" />
+                            <input type="hidden" name="status" value="@Model.SelectedStatus" />
                             <button type="submit" class="btn btn-outline-danger">Reject Request</button>
                         </form>
                         <form asp-controller="EnrollmentReview" asp-action="Confirm" method="post" onsubmit="return syncReason('confReason', false);">
                             <input type="hidden" name="EnrollmentId" id="confId" />
                             <input type="hidden" name="Reason" id="confReason" />
+                            <input type="hidden" name="termId" value="@Model.SelectedTermId" />
+                            <input type="hidden" name="status" value="@Model.SelectedStatus" />
                             <button type="submit" class="btn-uc-success">Confirm Seat</button>
                         </form>
                     </div>
@@ -114,13 +177,28 @@
             document.getElementById('revMeta').textContent = btn.dataset.course + ' • ' + btn.dataset.left + ' seat(s) remaining (atomic check on confirm).';
             document.getElementById('rejId').value = btn.dataset.id;
             document.getElementById('confId').value = btn.dataset.id;
-            document.getElementById('revReasonInput').value = '';
+            const input = document.getElementById('revReasonInput');
+            const err = document.getElementById('revReasonError');
+            input.value = '';
+            input.classList.remove('is-invalid');
+            err.classList.add('d-none');
         }
 
+        document.getElementById('revReasonInput')?.addEventListener('input', function () {
+            if (this.value.trim()) {
+                this.classList.remove('is-invalid');
+                document.getElementById('revReasonError')?.classList.add('d-none');
+            }
+        });
+
         function syncReason(targetId, required) {
-            const val = document.getElementById('revReasonInput').value.trim();
+            const input = document.getElementById('revReasonInput');
+            const err = document.getElementById('revReasonError');
+            const val = input.value.trim();
             if (required && !val) {
-                alert('Please enter a rejection reason.');
+                input.classList.add('is-invalid');
+                err.classList.remove('d-none');
+                input.focus();
                 return false;
             }
             document.getElementById(targetId).value = val;

@@ -17,11 +17,13 @@ public class HomeController : Controller
 {
     private readonly ApplicationDbContext _db;
     private readonly IEnrollmentService _enrollments;
+    private readonly IAcademicTermService _terms;
 
-    public HomeController(ApplicationDbContext db, IEnrollmentService enrollments)
+    public HomeController(ApplicationDbContext db, IEnrollmentService enrollments, IAcademicTermService terms)
     {
         _db = db;
         _enrollments = enrollments;
+        _terms = terms;
     }
 
     /// <summary>
@@ -40,7 +42,7 @@ public class HomeController : Controller
     {
         var userId = User.FindFirstValue(ClaimTypes.NameIdentifier)!;
         var user = await _db.Users.AsNoTracking().FirstAsync(u => u.Id == userId, ct);
-        var activeTerm = await _db.AcademicTerms.AsNoTracking().FirstOrDefaultAsync(t => t.IsActive, ct);
+        var activeTerm = await _terms.GetActiveTermAsync(ct);
         var list = await _enrollments.GetStudentEnrollmentsAsync(userId, ct);
 
         var vm = new StudentDashboardViewModel
@@ -62,8 +64,8 @@ public class HomeController : Controller
     [Authorize(Roles = AppRoles.AcademicAdmin)]
     public async Task<IActionResult> AdminDashboard(CancellationToken ct)
     {
-        var activeTerm = await _db.AcademicTerms.AsNoTracking().FirstOrDefaultAsync(t => t.IsActive, ct);
-        var batches = await _db.CourseBatches.AsNoTracking().Where(b => b.Course.IsActive).ToListAsync(ct);
+        var activeTerm = await _terms.GetActiveTermAsync(ct);
+        var batches = await _db.CourseBatches.AsNoTracking().Where(b => b.Course.IsActive && b.Term.IsActive).ToListAsync(ct);
         var pending = await _db.EnrollmentRequests.AsNoTracking().CountAsync(r => r.Status == EnrollmentStatus.PendingReview, ct);
 
         var vm = new AdminDashboardViewModel
@@ -89,7 +91,7 @@ public class HomeController : Controller
     /// </summary>
     /// <param name="code">Status code passed by the status code pages middleware, e.g. 400, 403 or 404.</param>
     [AllowAnonymous]
-    public IActionResult StatusCode(int code)
+    public new IActionResult StatusCode(int code)
     {
         ViewBag.StatusCode = code;
         ViewBag.Title = code switch

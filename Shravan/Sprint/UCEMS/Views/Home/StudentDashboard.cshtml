@@ -1,4 +1,4 @@
-﻿@model StudentDashboardViewModel
+@model StudentDashboardViewModel
 @{
     ViewData["Title"] = "Student Dashboard";
 }
@@ -7,10 +7,11 @@
     <div>
         <h3 class="fw-bold mb-1">Welcome, @Model.FullName</h3>
         <div class="text-muted small">
-            Roll ID: <strong>@(Model.RollNumber ?? "N/A")</strong>
+            Student ID: <strong class="font-monospace">@(Model.RollNumber ?? "N/A")</strong>
             @if (Model.ActiveTerm is not null)
             {
-                <span class="ms-2">• Registration closes <strong>@Model.ActiveTerm.RegistrationEndDate.ToString("dd MMM yyyy, HH:mm") UTC</strong></span>
+                var termState = EnrollmentWindowHelper.GetTermState(Model.ActiveTerm);
+                <span class="ms-2">• @Model.ActiveTerm.TermName (@EnrollmentWindowHelper.GetStatusLabel(termState))</span>
             }
         </div>
     </div>

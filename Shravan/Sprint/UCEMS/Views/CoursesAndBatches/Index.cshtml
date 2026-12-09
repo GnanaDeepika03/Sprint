@@ -1,4 +1,4 @@
-﻿@model List<CourseBatch>
+@model List<CatalogBatchItemViewModel>
 @{
     ViewData["Title"] = "Elective Course & Batch Catalog";
     var completedIds = ViewBag.CompletedCourseIds as List<int> ?? new List<int>();
@@ -10,14 +10,17 @@
     <h3 class="fw-bold mb-0">Elective Course &amp; Batch Catalog</h3>
     @if (isAdmin)
     {
-        <a asp-action="Upsert" class="btn-uc-primary text-decoration-none">+ Add Course / Batch</a>
+        <div class="d-flex gap-2">
+            <a asp-action="CreateCourse" class="btn btn-outline-primary text-decoration-none">+ New Course</a>
+            <a asp-action="Upsert" class="btn-uc-primary text-decoration-none">+ Add Batch</a>
+        </div>
     }
 </div>
 
 <form method="get" class="uc-card mb-3">
     <div class="row g-2 align-items-center">
         <div class="col-md-6">
-            <input name="search" value="@ViewBag.Search" class="form-control" placeholder="Search by course code (e.g., CS-210) or title..." />
+            <input name="search" value="@ViewBag.Search" class="form-control" placeholder="Search by course ID (e.g., CS-210), title, batch, or term..." />
         </div>
         <div class="col-md-4">
             <div class="form-check form-switch">
@@ -32,74 +35,110 @@
 </form>
 
 <div class="uc-card p-0 overflow-hidden">
-    <div class="table-responsive">
-        <table class="uc-table">
-            <thead>
-                <tr>
-                    <th>Course Code &amp; Title</th>
-                    <th>Prerequisite(s)</th>
-                    <th>Batch &amp; Schedule</th>
-                    <th style="width:190px;">Seat Availability</th>
-                    <th class="text-end">Action</th>
-                </tr>
-            </thead>
-            <tbody>
-                @foreach (var b in Model)
-                {
-                    var seatsLeft = Math.Max(0, b.MaxCapacity - b.EnrolledCount);
-                    var pct = b.MaxCapacity == 0 ? 100 : (int)Math.Round((double)b.EnrolledCount / b.MaxCapacity * 100);
-                    var regClosed = DateTime.UtcNow < b.Term.RegistrationStartDate || DateTime.UtcNow > b.Term.RegistrationEndDate;
+    @if (!Model.Any())
+    {
+        <div class="p-5 text-center text-muted">
+            No active course batches found matching your criteria.
+        </div>
+    }
+    else
+    {
+        <div class="table-responsive">
+            <table class="uc-table">
+                <thead>
                     <tr>
-                        <td>
-                            <strong>@b.Course.CourseCode:</strong> @b.Course.CourseTitle
-                            <div class="small text-muted">@b.Course.Credits Credits • @b.InstructorName</div>
-                        </td>
-                        <td>
-                            @if (!b.Course.Prerequisites.Any())
-                            {
-                                <span class="text-muted small">None</span>
-                            }
-                            else
-                            {
-                                foreach (var p in b.Course.Prerequisites)
-                                {
-                                    var met = completedIds.Contains(p.RequiredCourseId);
-                                    <span class="badge @(isAdmin ? "bg-secondary" : met ? "bg-success" : "bg-danger") me-1">
-                                        @(isAdmin ? "" : met ? "✓ " : "! ")@p.RequiredCourse.CourseCode
-                                    </span>
-                                }
-                            }
-                        </td>
-                        <td class="small">
-                            <strong>@b.BatchCode</strong>
-                            @foreach (var s in b.Schedules)
-                            {
-                                <div class="text-muted">@days[s.DayOfWeek] @s.StartTime.ToString(@"hh\:mm")–@s.EndTime.ToString(@"hh\:mm")</div>
-                            }
-                        </td>
-                        <td>
-                            <div class="small fw-semibold">@seatsLeft / @b.MaxCapacity seats left</div>
-                            <div class="uc-bar-bg"><div class="uc-bar-fill" data-pct="@pct" style="width:0%;"></div></div>
-                        </td>
-                        <td class="text-end">
-                            @if (isAdmin)
-                            {
-                                <form asp-action="Delete" asp-route-id="@b.CourseId" method="post" class="d-inline" onsubmit="return confirm('Deactivate this course?');">
-                                    <button type="submit" class="btn btn-sm btn-outline-danger">Deactivate</button>
-                                </form>
-                            }
-                            else if (seatsLeft == 0 || regClosed)
-                            {
-                                <button class="btn btn-sm btn-secondary" disabled>@(seatsLeft == 0 ? "Full" : "Closed")</button>
-                            }
-                            else
-                            {
-                                <a asp-controller="Enrollments" asp-action="Apply" asp-route-batchId="@b.BatchId" class="btn-uc-primary text-decoration-none btn-sm">Select Batch</a>
-                            }
-                        </td>
+                        <th>Course ID &amp; Title</th>
+                        <th>Academic Term</th>
+                        <th>Prerequisite(s)</th>
+                        <th>Batch &amp; Schedule</th>
+                        <th style="width:170px;">Seats</th>
+                        <th class="text-end" style="min-width:190px;">Action</th>
                     </tr>
-                }
-            </tbody>
-        </table>
-    </div>
+                </thead>
+                <tbody>
+                    @foreach (var item in Model)
+                    {
+                        var b = item.Batch;
+                        var windowLabel = EnrollmentWindowHelper.GetStatusLabel(item.WindowState);
+                        var windowBadgeClass = item.WindowState switch
+                        {
+                            RegistrationWindowState.Open => "uc-badge-confirmed",
+                            RegistrationWindowState.Upcoming => "uc-badge-pending",
+                            RegistrationWindowState.Closed => "uc-badge-rejected",
+                            _ => "uc-badge-draft"
+                        };
+                        <tr>
+                            <td>
+                                <strong>@b.Course.CourseCode:</strong> @b.Course.CourseTitle
+                                <div class="small text-muted">@b.Course.Credits Credits • @b.InstructorName</div>
+                            </td>
+                            <td>
+                                <div class="fw-semibold small">@b.Term.TermName</div>
+                                <span class="uc-badge @windowBadgeClass mt-1">@windowLabel</span>
+                            </td>
+                            <td>
+                                @if (!b.Course.Prerequisites.Any())
+                                {
+                                    <span class="text-muted small">None</span>
+                                }
+                                else
+                                {
+                                    foreach (var p in b.Course.Prerequisites)
+                                    {
+                                        var met = completedIds.Contains(p.RequiredCourseId);
+                                        <span class="badge @(isAdmin ? "bg-secondary" : met ? "bg-success" : "bg-danger") me-1">
+                                            @(isAdmin ? "" : met ? "✓ " : "! ")@p.RequiredCourse.CourseCode
+                                        </span>
+                                    }
+                                }
+                            </td>
+                            <td class="small">
+                                <strong class="font-monospace">@b.BatchCode</strong>
+                                @if (b.RequiresManualApproval)
+                                {
+                                    <span class="badge bg-info text-dark ms-1">Admin Review</span>
+                                }
+                                @foreach (var s in b.Schedules)
+                                {
+                                    <div class="text-muted">@days[s.DayOfWeek] @s.StartTime.ToString(@"hh\:mm")–@s.EndTime.ToString(@"hh\:mm") @(string.IsNullOrWhiteSpace(s.RoomNumber) ? "" : $"• {s.RoomNumber}")</div>
+                                }
+                            </td>
+                            <td>
+                                <div class="small fw-semibold">@item.SeatsLeft / @b.MaxCapacity seats left</div>
+                                <div class="uc-bar-bg"><div class="uc-bar-fill" data-pct="@item.FillPercent" style="width:0%;"></div></div>
+                            </td>
+                            <td class="text-end">
+                                @if (isAdmin)
+                                {
+                                    <div class="d-inline-flex gap-1">
+                                        <a asp-action="Upsert" asp-route-id="@b.BatchId" class="btn btn-sm btn-outline-primary">Edit</a>
+                                        <form asp-action="Delete" asp-route-id="@b.CourseId" method="post" class="d-inline" onsubmit="return confirm('Deactivate this course?');">
+                                            <button type="submit" class="btn btn-sm btn-outline-danger">Deactivate</button>
+                                        </form>
+                                    </div>
+                                }
+                                else if (!item.IsEligible)
+                                {
+                                    var btnLabel = item.SeatsLeft == 0 ? "Full"
+                                        : item.WindowState == RegistrationWindowState.Closed ? "Closed"
+                                        : item.WindowState == RegistrationWindowState.Upcoming ? "Upcoming"
+                                        : "Not Eligible";
+                                    var cleanReason = (item.EligibilityReason ?? string.Empty)
+                                        .Replace("Eligibility check failed: ", string.Empty, StringComparison.OrdinalIgnoreCase);
+                                    <button type="button" class="btn btn-sm btn-secondary opacity-75" disabled aria-disabled="true">@btnLabel</button>
+                                    <div class="small text-danger mt-1 text-end" style="max-width:230px;margin-left:auto;line-height:1.25;">
+                                        You are not eligible for this course. @cleanReason
+                                    </div>
+                                }
+                                else
+                                {
+                                    <a asp-controller="Enrollments" asp-action="Apply" asp-route-batchId="@b.BatchId" class="btn-uc-primary text-decoration-none btn-sm">Apply / Enroll</a>
+                                }
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
 </div>

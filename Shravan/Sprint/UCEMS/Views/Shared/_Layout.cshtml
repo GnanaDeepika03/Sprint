@@ -1,4 +1,9 @@
-﻿<!DOCTYPE html>
+@inject UCEMS.Core.Services.Interfaces.IAcademicTermService TermService
+@{
+    var isAdmin = User.IsInRole(AppRoles.AcademicAdmin);
+    var topbarTerm = isAdmin ? null : await TermService.GetActiveTermAsync();
+}
+<!DOCTYPE html>
 <html lang="en">
 <head>
     <meta charset="utf-8" />
@@ -7,7 +12,7 @@
     <link rel="stylesheet" href="~/lib/bootstrap/dist/css/bootstrap.min.css" />
     <link rel="stylesheet" href="~/css/ucems.css" asp-append-version="true" />
 </head>
-<body>
+<body data-authenticated="@(User.Identity?.IsAuthenticated == true ? "true" : "false")">
     <div class="uc-shell">
         <partial name="_SidebarPartial" />
 
@@ -15,7 +20,10 @@
             <header class="uc-topbar">
                 <div class="fw-semibold text-secondary">@ViewData["Title"]</div>
                 <div class="d-flex align-items-center gap-3">
-                    <span class="uc-term-pill">Spring 2026</span>
+                    @if (!isAdmin)
+                    {
+                        <span class="uc-term-pill">@(topbarTerm?.TermName ?? "No Active Term")</span>
+                    }
                     <div class="d-flex align-items-center gap-2">
                         <span class="uc-avatar">@(User.Identity?.Name?.Substring(0, 2).ToUpper() ?? "UE")</span>
                         <span class="small fw-medium d-none d-sm-inline">@User.Identity?.Name</span>

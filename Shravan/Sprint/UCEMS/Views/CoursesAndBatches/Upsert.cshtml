@@ -1,37 +1,45 @@
 @model CourseBatchUpsertViewModel
 @{
-    ViewData["Title"] = "Configure Course & Batch";
+    var isEdit = Model.BatchId.HasValue && Model.BatchId.Value > 0;
+    ViewData["Title"] = isEdit ? "Edit Batch" : "Create Batch";
     var terms = ViewBag.Terms as List<AcademicTerm> ?? new();
     var courses = ViewBag.Courses as List<Course> ?? new();
+    var instructors = ViewBag.Instructors as IReadOnlyList<string> ?? PredefinedInstructors.All;
 }
-<div class="uc-card mx-auto" style="max-width:740px;">
-    <h4 class="fw-bold mb-3">Course &amp; Batch Configuration</h4>
-    <form asp-action="Upsert" method="post">
-        <div asp-validation-summary="ModelOnly" class="alert alert-danger small"></div>
+<div class="uc-card mx-auto" style="max-width:760px;">
+    <div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
+        <h4 class="fw-bold mb-0">@(isEdit ? "Edit Course Batch" : "Create Course Batch")</h4>
+        <a asp-action="CreateCourse" class="btn btn-sm btn-outline-primary">+ New Course</a>
+    </div>
 
-        <h6 class="fw-bold text-primary mb-2">1. Course Details</h6>
+    <form asp-action="Upsert" method="post" id="batchUpsertForm" novalidate>
+        <input type="hidden" asp-for="BatchId" />
+        <div asp-validation-summary="ModelOnly" class="alert alert-danger py-2 small"></div>
+
+        <h6 class="fw-bold text-primary mb-2">1. Course Selection</h6>
         <div class="row g-3 mb-4">
-            <div class="col-md-4">
-                <label asp-for="CourseCode" class="form-label small fw-semibold"></label>
-                <input asp-for="CourseCode" class="form-control" placeholder="CS-305" />
-            </div>
-            <div class="col-md-8">
-                <label asp-for="CourseTitle" class="form-label small fw-semibold"></label>
-                <input asp-for="CourseTitle" class="form-control" placeholder="Distributed Systems" />
-            </div>
-            <div class="col-md-4">
-                <label asp-for="Credits" class="form-label small fw-semibold"></label>
-                <input asp-for="Credits" type="number" class="form-control" />
-            </div>
-            <div class="col-md-8">
-                <label asp-for="PrerequisiteCourseId" class="form-label small fw-semibold">Prerequisite Course (Optional)</label>
-                <select asp-for="PrerequisiteCourseId" class="form-select">
-                    <option value="">-- None --</option>
+            <div class="col-md-7">
+                <label asp-for="CourseId" class="form-label small fw-semibold">Course</label>
+                <select asp-for="CourseId" id="courseSelect" class="form-select">
+                    <option value="">-- Select Course --</option>
                     @foreach (var c in courses)
                     {
-                        <option value="@c.CourseId">@c.CourseCode — @c.CourseTitle</option>
+                        <option value="@c.CourseId"
+                                data-code="@c.CourseCode"
+                                data-credits="@c.Credits">
+                            @c.CourseCode â€” @c.CourseTitle (@c.Credits Credits)
+                        </option>
                     }
                 </select>
+                <span asp-validation-for="CourseId" class="text-danger small d-block mt-1"></span>
+            </div>
+            <div class="col-md-3">
+                <label for="selectedCourseCode" class="form-label small fw-semibold">Course ID</label>
+                <input id="selectedCourseCode" type="text" class="form-control bg-light font-monospace fw-semibold" readonly placeholder="--" />
+            </div>
+            <div class="col-md-2">
+                <label for="selectedCourseCredits" class="form-label small fw-semibold">Credits</label>
+                <input id="selectedCourseCredits" type="text" class="form-control bg-light" readonly placeholder="--" />
             </div>
         </div>
 
@@ -40,47 +48,118 @@
             <div class="col-md-4">
                 <label asp-for="TermId" class="form-label small fw-semibold">Academic Term</label>
                 <select asp-for="TermId" class="form-select">
+                    <option value="">-- Select Term --</option>
                     @foreach (var t in terms)
                     {
-                        <option value="@t.TermId">@t.TermName</option>
+                        var st = EnrollmentWindowHelper.GetStatusLabel(EnrollmentWindowHelper.GetTermState(t));
+                        <option value="@t.TermId">@t.TermName (@st)</option>
                     }
                 </select>
+                <span asp-validation-for="TermId" class="text-danger small d-block mt-1"></span>
             </div>
             <div class="col-md-4">
-                <label asp-for="BatchCode" class="form-label small fw-semibold"></label>
-                <input asp-for="BatchCode" class="form-control" />
+                <label asp-for="BatchCode" class="form-label small fw-semibold">Batch ID</label>
+                <input asp-for="BatchCode" id="batchCodeInput" class="form-control font-monospace text-uppercase" placeholder="B-01" />
+                <span asp-validation-for="BatchCode" class="text-danger small d-block mt-1"></span>
             </div>
             <div class="col-md-4">
-                <label asp-for="MaxCapacity" class="form-label small fw-semibold"></label>
-                <input asp-for="MaxCapacity" type="number" class="form-control" />
+                <label asp-for="MaxCapacity" class="form-label small fw-semibold">Max Capacity</label>
+                <input asp-for="MaxCapacity" type="number" min="1" max="500" class="form-control" />
+                <span asp-validation-for="MaxCapacity" class="text-danger small d-block mt-1"></span>
             </div>
             <div class="col-md-6">
-                <label asp-for="InstructorName" class="form-label small fw-semibold"></label>
-                <input asp-for="InstructorName" class="form-control" placeholder="Dr. S. Kumar" />
+                <label asp-for="InstructorName" class="form-label small fw-semibold">Instructor</label>
+                <select asp-for="InstructorName" id="instructorSelect" class="form-select">
+                    <option value="">-- Select Instructor --</option>
+                    @foreach (var inst in instructors)
+                    {
+                        <option value="@inst">@inst</option>
+                    }
+                </select>
+                <span asp-validation-for="InstructorName" class="text-danger small d-block mt-1"></span>
             </div>
             <div class="col-md-6 d-flex align-items-end">
                 <div class="form-check mb-2">
                     <input asp-for="RequiresManualApproval" class="form-check-input" />
-                    <label asp-for="RequiresManualApproval" class="form-check-label small">Requires Manual Admin Review</label>
+                    <label asp-for="RequiresManualApproval" class="form-check-label small fw-medium">Requires Manual Admin Review</label>
                 </div>
             </div>
-            <div class="col-md-4">
-                <label asp-for="DayOfWeek" class="form-label small fw-semibold">Day (0=Sun..6=Sat)</label>
-                <input asp-for="DayOfWeek" type="number" min="0" max="6" class="form-control" />
+            <div class="col-md-3">
+                <label asp-for="DayOfWeek" class="form-label small fw-semibold">Day</label>
+                <select asp-for="DayOfWeek" class="form-select">
+                    <option value="">-- Select Day --</option>
+                    <option value="0">Sunday</option>
+                    <option value="1">Monday</option>
+                    <option value="2">Tuesday</option>
+                    <option value="3">Wednesday</option>
+                    <option value="4">Thursday</option>
+                    <option value="5">Friday</option>
+                    <option value="6">Saturday</option>
+                </select>
+                <span asp-validation-for="DayOfWeek" class="text-danger small d-block mt-1"></span>
             </div>
-            <div class="col-md-4">
-                <label asp-for="StartTime" class="form-label small fw-semibold"></label>
-                <input asp-for="StartTime" type="time" class="form-control" />
+            <div class="col-md-3">
+                <label asp-for="StartTime" class="form-label small fw-semibold">Start Time</label>
+                <input asp-for="StartTime" id="startTimeInput" type="time" class="form-control" />
+                <span asp-validation-for="StartTime" class="text-danger small d-block mt-1"></span>
             </div>
-            <div class="col-md-4">
-                <label asp-for="EndTime" class="form-label small fw-semibold"></label>
-                <input asp-for="EndTime" type="time" class="form-control" />
+            <div class="col-md-3">
+                <label asp-for="EndTime" class="form-label small fw-semibold">End Time</label>
+                <input asp-for="EndTime" id="endTimeInput" type="time" class="form-control" />
+                <span asp-validation-for="EndTime" id="endTimeClientError" class="text-danger small d-block mt-1"></span>
+            </div>
+            <div class="col-md-3">
+                <label asp-for="RoomNumber" class="form-label small fw-semibold">Room Number</label>
+                <input asp-for="RoomNumber" class="form-control" placeholder="CS-204" />
+                <span asp-validation-for="RoomNumber" class="text-danger small d-block mt-1"></span>
             </div>
         </div>
 
         <div class="d-flex justify-content-end gap-2">
             <a asp-action="Index" class="btn btn-outline-secondary">Cancel</a>
-            <button type="submit" class="btn-uc-primary">Save Course &amp; Batch</button>
+            <button type="submit" class="btn-uc-primary">@(isEdit ? "Update Batch" : "Save Batch")</button>
         </div>
     </form>
 </div>
+
+@section Scripts {
+    <partial name="_ValidationScriptsPartial" />
+    <script>
+        (function () {
+            const select = document.getElementById('courseSelect');
+            const codeOut = document.getElementById('selectedCourseCode');
+            const creditsOut = document.getElementById('selectedCourseCredits');
+            const batchInput = document.getElementById('batchCodeInput');
+            const form = document.getElementById('batchUpsertForm');
+            const startInput = document.getElementById('startTimeInput');
+            const endInput = document.getElementById('endTimeInput');
+            const endErr = document.getElementById('endTimeClientError');
+
+            function syncCourseMeta() {
+                const opt = select.options[select.selectedIndex];
+                codeOut.value = opt && opt.dataset.code ? opt.dataset.code : '';
+                creditsOut.value = opt && opt.dataset.credits ? opt.dataset.credits : '';
+            }
+
+            select.addEventListener('change', syncCourseMeta);
+            syncCourseMeta();
+
+            if (batchInput) {
+                batchInput.addEventListener('blur', () => {
+                    batchInput.value = batchInput.value.trim().toUpperCase();
+                });
+            }
+
+            if (form) {
+                form.addEventListener('submit', function (e) {
+                    if (batchInput) batchInput.value = batchInput.value.trim().toUpperCase();
+                    if (startInput.value && endInput.value && endInput.value <= startInput.value) {
+                        e.preventDefault();
+                        endErr.textContent = 'End time must be later than start time.';
+                        endInput.classList.add('input-validation-error');
+                    }
+                });
+            }
+        })();
+    </script>
+}
