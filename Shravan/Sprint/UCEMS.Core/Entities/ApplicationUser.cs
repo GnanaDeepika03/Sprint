@@ -1,15 +1,18 @@
 using System.ComponentModel.DataAnnotations;
 using Microsoft.AspNetCore.Identity;
+using UCEMS.Core.Constants;
 
 namespace UCEMS.Core.Entities;
 
 public class ApplicationUser : IdentityUser
 {
-    [Required, MaxLength(150)]
+    [Required(ErrorMessage = ValidationPatterns.RequiredFieldError), MaxLength(150)]
     public string FullName { get; set; } = string.Empty;
 
-    // Nullable because AcademicAdmin accounts do not have a roll number
+    // Nullable because AcademicAdmin accounts do not have a roll number.
+    // Auto-generated on the backend for students in format STU-YYYY-NNNN.
     [MaxLength(50)]
+    [RegularExpression(ValidationPatterns.StudentIdPattern, ErrorMessage = ValidationPatterns.StudentIdError)]
     public string? StudentRollNumber { get; set; }
 
     public bool IsActive { get; set; } = true;

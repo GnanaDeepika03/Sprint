@@ -163,6 +163,10 @@ namespace UCEMS.Core.Migrations
 
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("TermId"));
 
+                    b.Property<string>("EnrollmentStatus")
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
                     b.Property<bool>("IsActive")
                         .HasColumnType("bit");
 
@@ -187,6 +191,10 @@ namespace UCEMS.Core.Migrations
 
                     b.ToTable("AcademicTerms", t =>
                         {
+                            t.HasCheckConstraint("CK_AcademicTerms_EnrollmentStatus", "[EnrollmentStatus] IS NULL OR [EnrollmentStatus] IN ('Upcoming', 'Open', 'Closed')");
+
+                            t.HasCheckConstraint("CK_AcademicTerms_TermName_NotEmpty", "[TermName] <> ''");
+
                             t.HasCheckConstraint("CK_TermDates", "[RegistrationEndDate] > [RegistrationStartDate]");
                         });
                 });
@@ -272,7 +280,10 @@ namespace UCEMS.Core.Migrations
                         .IsUnique()
                         .HasFilter("[StudentRollNumber] IS NOT NULL");
 
-                    b.ToTable("AspNetUsers", (string)null);
+                    b.ToTable("AspNetUsers", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_AspNetUsers_StudentRollNumber_NotEmpty", "[StudentRollNumber] IS NULL OR [StudentRollNumber] <> ''");
+                        });
                 });
 
             modelBuilder.Entity("UCEMS.Core.Entities.BatchSchedule", b =>
@@ -346,6 +357,8 @@ namespace UCEMS.Core.Migrations
 
                     b.ToTable("Courses", t =>
                         {
+                            t.HasCheckConstraint("CK_Courses_CourseCode_NotEmpty", "[CourseCode] <> ''");
+
                             t.HasCheckConstraint("CK_Courses_Credits", "[Credits] > 0");
                         });
                 });
@@ -391,11 +404,11 @@ namespace UCEMS.Core.Migrations
 
                     b.HasKey("BatchId");
 
-                    b.HasIndex("CourseId");
+                    b.HasIndex("TermId");
 
-                    b.HasIndex("TermId", "BatchCode")
+                    b.HasIndex("CourseId", "TermId", "BatchCode")
                         .IsUnique()
-                        .HasDatabaseName("UQ_Term_BatchCode");
+                        .HasDatabaseName("UQ_Course_Term_BatchCode");
 
                     b.ToTable("CourseBatches", t =>
                         {
@@ -404,6 +417,8 @@ namespace UCEMS.Core.Migrations
                             t.HasCheckConstraint("CK_Batch_MaxCapacity", "[MaxCapacity] > 0");
 
                             t.HasCheckConstraint("CK_CapacityLimit", "[EnrolledCount] <= [MaxCapacity]");
+
+                            t.HasCheckConstraint("CK_CourseBatches_BatchCode_NotEmpty", "[BatchCode] <> ''");
                         });
                 });
 

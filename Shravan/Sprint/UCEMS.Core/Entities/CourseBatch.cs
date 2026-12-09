@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using UCEMS.Core.Constants;
 
 namespace UCEMS.Core.Entities;
 
@@ -13,12 +14,14 @@ public class CourseBatch
     public int TermId { get; set; }
     public AcademicTerm Term { get; set; } = null!;
 
-    [Required, MaxLength(50)]
+    [Required(ErrorMessage = ValidationPatterns.RequiredFieldError), MaxLength(50)]
+    [RegularExpression(ValidationPatterns.BatchIdPattern, ErrorMessage = ValidationPatterns.BatchIdError)]
     public string BatchCode { get; set; } = string.Empty; // e.g., B-01
 
-    [Required, MaxLength(150)]
+    [Required(ErrorMessage = ValidationPatterns.RequiredFieldError), MaxLength(150)]
     public string InstructorName { get; set; } = string.Empty;
 
+    [Range(1, 500, ErrorMessage = "Max capacity must be between 1 and 500.")]
     public int MaxCapacity { get; set; }
     public int EnrolledCount { get; set; } = 0;
     public bool RequiresManualApproval { get; set; } = false;
