@@ -1,6 +1,0 @@
-﻿namespace UCEMS.Web
-{
-    public class Deepika
-    {
-    }
-}
