@@ -1,4 +1,4 @@
-﻿using Azure.Identity;
+using Azure.Identity;
 using Azure.Storage.Blobs;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
@@ -31,6 +31,7 @@ public static class CoreServiceCollectionExtensions
         services.AddScoped<IEnrollmentService, EnrollmentService>();
         services.AddScoped<IEnrollmentReviewService, EnrollmentReviewService>();
         services.AddScoped<IReportingService, ReportingService>();
+        services.AddScoped<IStudentIdGenerator, StudentIdGenerator>();
 
         // Automatically switches between Local and Azure based on Blob:ServiceUri!
         var useAzureBlob = !string.IsNullOrWhiteSpace(config["Blob:ServiceUri"]);
