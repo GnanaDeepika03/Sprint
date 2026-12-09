@@ -1,4 +1,4 @@
-﻿using UCEMS.Core.DTOs;
+using UCEMS.Core.DTOs;
 using UCEMS.Core.Entities;
 
 namespace UCEMS.Core.Services.Interfaces;
@@ -10,18 +10,27 @@ public interface IAcademicTermService
 {
     Task<List<AcademicTerm>> GetAllAsync(CancellationToken ct = default);
 
+    Task<AcademicTerm?> GetByIdAsync(int termId, CancellationToken ct = default);
+
     /// <summary>
-    /// Gets the first active term.
+    /// Gets the active term, preferring one whose registration window is currently open.
     /// </summary>
-    /// <returns>The active term, or <c>null</c> if none is active.</returns>
     Task<AcademicTerm?> GetActiveTermAsync(CancellationToken ct = default);
 
     /// <summary>
-    /// Creates a term after checking that registration ends after it starts, the withdrawal deadline
-    /// is not before registration starts, and the term name is unique.
+    /// Creates a term after validating dates, enrollment status, and unique name.
     /// </summary>
-    /// <returns>The new term id, or a failure describing the broken rule.</returns>
     Task<ServiceResult<int>> CreateTermAsync(AcademicTerm term, CancellationToken ct = default);
+
+    /// <summary>
+    /// Updates an existing academic term's name, dates, and enrollment status.
+    /// </summary>
+    Task<ServiceResult> UpdateTermAsync(AcademicTerm term, CancellationToken ct = default);
+
+    /// <summary>
+    /// Updates only the enrollment status (<c>Upcoming</c>, <c>Open</c>, or <c>Closed</c>) of an academic term.
+    /// </summary>
+    Task<ServiceResult> UpdateEnrollmentStatusAsync(int termId, string enrollmentStatus, CancellationToken ct = default);
 
     /// <summary>
     /// Switches a term between active and inactive.

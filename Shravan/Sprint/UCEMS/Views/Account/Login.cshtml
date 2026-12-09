@@ -2,26 +2,31 @@
 @{
     Layout = "_AuthLayout";
     ViewData["Title"] = "Sign In";
+    var deactivatedMsg = ViewBag.DeactivatedMessage as string;
 }
 <div class="text-center mb-4">
     <div class="uc-monogram mx-auto mb-3" style="width:52px;height:52px;font-size:20px;">UE</div>
-    <h4 class="fw-bold mb-1" style="color:#1E3A8A;">University Course Enrollment Portal</h4>
-    <p class="text-muted small mb-0">Sign in with your institutional credentials</p>
+    <h4 class="fw-bold mb-0" style="color:#1E3A8A;">Student Sign In</h4>
 </div>
 
-<form asp-controller="Account" asp-action="Login" asp-route-returnUrl="@ViewData["ReturnUrl"]" method="post">
+@if (!string.IsNullOrWhiteSpace(deactivatedMsg))
+{
+    <div class="alert alert-danger py-2 px-3 small mb-3" role="alert">@deactivatedMsg</div>
+}
+
+<form asp-controller="Account" asp-action="Login" asp-route-returnUrl="@ViewData["ReturnUrl"]" method="post" novalidate>
     <div asp-validation-summary="ModelOnly" class="alert alert-danger py-2 small"></div>
 
     <div class="mb-3">
-        <label asp-for="Email" class="form-label small fw-semibold">Institutional Email</label>
+        <label asp-for="Email" class="form-label small fw-semibold">Email</label>
         <input asp-for="Email" class="form-control" placeholder="student@university.edu" autocomplete="username" />
-        <span asp-validation-for="Email" class="text-danger small"></span>
+        <span asp-validation-for="Email" class="text-danger small d-block mt-1"></span>
     </div>
 
     <div class="mb-3">
         <label asp-for="Password" class="form-label small fw-semibold">Password</label>
-        <input asp-for="Password" class="form-control" placeholder="••••••••" autocomplete="current-password" />
-        <span asp-validation-for="Password" class="text-danger small"></span>
+        <input asp-for="Password" class="form-control" placeholder="â€¢â€¢â€¢â€¢â€¢â€¢â€¢â€¢" autocomplete="current-password" />
+        <span asp-validation-for="Password" class="text-danger small d-block mt-1"></span>
     </div>
 
     <div class="form-check mb-3">
@@ -32,8 +37,9 @@
     <button type="submit" class="btn-uc-primary w-100 py-2">Sign In</button>
 </form>
 
-<div class="text-center mt-4 pt-3 border-top text-muted small">
-    New Student? <a asp-action="Register" class="fw-semibold text-decoration-none">Create an Account</a>
+<div class="d-flex justify-content-between mt-4 pt-3 border-top small">
+    <a asp-action="Register" class="fw-semibold text-decoration-none">Create Account</a>
+    <a asp-action="AdminLogin" class="text-muted fw-semibold text-decoration-none">Admin Sign In</a>
 </div>
 
 @section Scripts {
