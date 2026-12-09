@@ -12,7 +12,15 @@ namespace UCEMS.Tests.Infrastructure;
 /// </summary>
 public static class TestData
 {
+    private static int _studentSeq = 5000;
+    private static int _courseSeq = 1000;
+    private static int _termSeq = 100;
+
     public static string Unique(string prefix) => $"{prefix}-{Guid.NewGuid().ToString("N")[..6].ToUpperInvariant()}";
+
+    public static string NextStudentId() => $"STU-{DateTime.UtcNow.Year}-{Interlocked.Increment(ref _studentSeq):D4}";
+    public static string NextCourseCode() => $"TC-{Interlocked.Increment(ref _courseSeq):D4}";
+    public static string NextTermName() => $"Term {Interlocked.Increment(ref _termSeq)}";
 
     /// <summary>
     /// Creates a student account through Identity, optionally with completed courses.
@@ -32,7 +40,7 @@ public static class TestData
             UserName = email,
             Email = email,
             FullName = "Test Student",
-            StudentRollNumber = Unique("ROLL"),
+            StudentRollNumber = NextStudentId(),
             IsActive = isActive
         };
         var created = await users.CreateAsync(user, UcemsAppFactory.StudentPassword);
@@ -68,7 +76,7 @@ public static class TestData
         var now = DateTime.UtcNow;
         var term = new AcademicTerm
         {
-            TermName = Unique("Term"),
+            TermName = NextTermName(),
             RegistrationStartDate = now.AddDays(registrationStartDays),
             RegistrationEndDate = now.AddDays(registrationEndDays),
             WithdrawalDeadline = now.AddDays(withdrawalDeadlineDays),
@@ -103,7 +111,7 @@ public static class TestData
         TimeSpan? start = null, TimeSpan? end = null, bool requiresManualApproval = false)
     {
         await using var db = app.CreateDbContext();
-        var course = new Course { CourseCode = Unique("TC"), CourseTitle = "Test Course", Credits = 3, IsActive = true };
+        var course = new Course { CourseCode = NextCourseCode(), CourseTitle = "Test Course", Credits = 3, IsActive = true };
         db.Courses.Add(course);
         await db.SaveChangesAsync();
 
@@ -111,7 +119,7 @@ public static class TestData
         {
             CourseId = course.CourseId,
             TermId = termId,
-            BatchCode = Unique("B"),
+            BatchCode = "B-01",
             InstructorName = "Dr. Test",
             MaxCapacity = capacity,
             RequiresManualApproval = requiresManualApproval

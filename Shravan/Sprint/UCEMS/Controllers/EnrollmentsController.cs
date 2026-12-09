@@ -1,4 +1,4 @@
-using System.Security.Claims;
+ï»¿using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using UCEMS.Core.Constants;
@@ -9,10 +9,14 @@ namespace UCEMS.Web.Controllers;
 
 /// <summary>
 /// Student enrollment requests. The student id always comes from the signed-in user, never from form input.
+/// Course eligibility is enforced server-side on every draft creation and submission endpoint to prevent API-level bypasses.
 /// </summary>
 [Authorize(Roles = AppRoles.Student)]
 public class EnrollmentsController : Controller
 {
+    private static readonly string[] AllowedEvidenceExtensions = [".pdf", ".jpg", ".jpeg", ".png"];
+    private const long MaxEvidenceBytes = 5 * 1024 * 1024;
+
     private readonly IEnrollmentService _enrollmentService;
     private readonly ICourseCatalogService _catalogService;
     private readonly IEnrollmentEligibilityService _eligibilityService;
@@ -27,7 +31,7 @@ public class EnrollmentsController : Controller
         _eligibilityService = eligibilityService;
     }
 
-    // ALWAYS read StudentId from logged-in cookie — NEVER from form input!
+    // ALWAYS read StudentId from logged-in cookie - NEVER from form input!
     private string CurrentUserId => User.FindFirstValue(ClaimTypes.NameIdentifier)!;
 
     /// <summary>
@@ -41,10 +45,8 @@ public class EnrollmentsController : Controller
     }
 
     /// <summary>
-    /// Shows the apply form for a batch with an eligibility preview. Redirects to the catalog if the batch is missing.
+    /// Shows the apply form for a batch with an eligibility check. Redirects to the catalog if the batch is missing.
     /// </summary>
-    /// <param name="batchId">Batch selected in the catalog.</param>
-    /// <param name="ct">Cancellation token.</param>
     [HttpGet]
     public async Task<IActionResult> Apply(int? batchId, CancellationToken ct)
     {
@@ -70,11 +72,8 @@ public class EnrollmentsController : Controller
     }
 
     /// <summary>
-    /// Creates a draft, then either stops there or submits it.
+    /// Validates eligibility server-side, then creates a draft and optionally submits it.
     /// </summary>
-    /// <param name="model">Selected batch and optional evidence file.</param>
-    /// <param name="submitAction"><c>"draft"</c> to only save the draft; any other value submits it.</param>
-    /// <param name="ct">Cancellation token.</param>
     [HttpPost]
     [ValidateAntiForgeryToken]
     public async Task<IActionResult> Apply(EnrollmentDraftViewModel model, string? submitAction = "submit", CancellationToken ct = default)
@@ -82,6 +81,20 @@ public class EnrollmentsController : Controller
         if (!ModelState.IsValid)
         {
             TempData["Error"] = "Invalid enrollment request.";
+            return RedirectToAction(nameof(Apply), new { batchId = model.BatchId });
+        }
+
+        var fileError = ValidateEvidenceFile(model.EvidenceFile);
+        if (fileError is not null)
+        {
+            TempData["Error"] = fileError;
+            return RedirectToAction(nameof(Apply), new { batchId = model.BatchId });
+        }
+
+        var eligibility = await _eligibilityService.ValidateEligibilityAsync(CurrentUserId, model.BatchId, null, ct);
+        if (eligibility is { Succeeded: false })
+        {
+            TempData["Error"] = $"You are not eligible for this course. {eligibility.Message}";
             return RedirectToAction(nameof(Apply), new { batchId = model.BatchId });
         }
 
@@ -102,13 +115,22 @@ public class EnrollmentsController : Controller
     }
 
     /// <summary>
-    /// Creates a draft request without submitting it.
+    /// Creates a draft request without submitting it, enforcing eligibility server-side.
     /// </summary>
     [HttpPost]
     [ValidateAntiForgeryToken]
     public async Task<IActionResult> Create(EnrollmentDraftViewModel model, CancellationToken ct)
     {
-        if (!ModelState.IsValid) return RedirectToAction(nameof(Apply), new { batchId = model.BatchId });
+        if (!ModelState.IsValid)
+            return RedirectToAction(nameof(Apply), new { batchId = model.BatchId });
+
+        var eligibility = await _eligibilityService.ValidateEligibilityAsync(CurrentUserId, model.BatchId, null, ct);
+        if (eligibility is { Succeeded: false })
+        {
+            TempData["Error"] = $"You are not eligible for this course. {eligibility.Message}";
+            return RedirectToAction(nameof(Apply), new { batchId = model.BatchId });
+        }
+
         var result = await _enrollmentService.CreateDraftAsync(CurrentUserId, model.BatchId, ct);
         TempData[result.Succeeded ? "Success" : "Error"] = result.Message;
         return RedirectToAction(nameof(Index));
@@ -127,24 +149,34 @@ public class EnrollmentsController : Controller
     }
 
     /// <summary>
-    /// Submits a draft with an optional evidence file and shows the tracking id.
+    /// Submits a draft with an optional evidence file after enforcing eligibility and file rules server-side.
     /// </summary>
-    /// <param name="id">Draft enrollment id.</param>
-    /// <param name="evidenceFile">Optional evidence file; files over 5 MB are rejected.</param>
-    /// <param name="ct">Cancellation token.</param>
     [HttpPost]
     [ValidateAntiForgeryToken]
     public async Task<IActionResult> Submit(int id, IFormFile? evidenceFile, CancellationToken ct)
     {
+        var fileError = ValidateEvidenceFile(evidenceFile);
+        if (fileError is not null)
+        {
+            TempData["Error"] = fileError;
+            return RedirectToAction(nameof(Index));
+        }
+
+        var draft = await _enrollmentService.GetStudentEnrollmentByIdAsync(CurrentUserId, id, ct);
+        if (draft is not null)
+        {
+            var eligibility = await _eligibilityService.ValidateEligibilityAsync(CurrentUserId, draft.BatchId, draft.EnrollmentId, ct);
+            if (eligibility is { Succeeded: false })
+            {
+                TempData["Error"] = $"You are not eligible for this course. {eligibility.Message}";
+                return RedirectToAction(nameof(Index));
+            }
+        }
+
         Stream? stream = null;
         string? fileName = null;
         if (evidenceFile is { Length: > 0 })
         {
-            if (evidenceFile.Length > 5 * 1024 * 1024)
-            {
-                TempData["Error"] = "Evidence file must be 5 MB or smaller.";
-                return RedirectToAction(nameof(Index));
-            }
             stream = evidenceFile.OpenReadStream();
             fileName = evidenceFile.FileName;
         }
@@ -180,5 +212,23 @@ public class EnrollmentsController : Controller
     {
         var file = await _enrollmentService.OpenOwnEvidenceAsync(CurrentUserId, id, ct);
         return file is null ? NotFound() : File(file.Content, "application/octet-stream", file.FileName);
+    }
+
+    private static string? ValidateEvidenceFile(IFormFile? evidenceFile)
+    {
+        if (evidenceFile is not { Length: > 0 })
+            return null;
+
+        if (evidenceFile.Length > MaxEvidenceBytes)
+            return "Evidence file must be 5 MB or smaller.";
+
+        if (!string.IsNullOrWhiteSpace(evidenceFile.FileName))
+        {
+            var ext = Path.GetExtension(evidenceFile.FileName);
+            if (!AllowedEvidenceExtensions.Contains(ext, StringComparer.OrdinalIgnoreCase))
+                return "Invalid evidence file type. Allowed formats: PDF, JPG, PNG.";
+        }
+
+        return null;
     }
 }

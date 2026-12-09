@@ -33,7 +33,7 @@ public sealed class UnitTestDb : IDisposable
         string status = EnrollmentStatus.Draft, bool registrationOpen = true, bool requiresManualApproval = false)
     {
         var now = DateTime.UtcNow;
-        var student = new ApplicationUser { UserName = "student@test.edu", Email = "student@test.edu", FullName = "Unit Student", StudentRollNumber = "U-001" };
+        var student = new ApplicationUser { UserName = "student@test.edu", Email = "student@test.edu", FullName = "Unit Student", StudentRollNumber = "STU-2026-0001" };
         var term = new AcademicTerm
         {
             TermName = "Unit Term",

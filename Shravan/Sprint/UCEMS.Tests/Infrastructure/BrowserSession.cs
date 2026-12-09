@@ -52,6 +52,17 @@ public partial class BrowserSession(HttpClient client)
         }, tokenPageUrl: "/Account/Login");
 
     /// <summary>
+    /// Submits the dedicated Admin Login form.
+    /// </summary>
+    public Task<HttpResponseMessage> AdminLoginAsync(string email, string password) =>
+        PostFormAsync("/Account/AdminLogin", new Dictionary<string, string>
+        {
+            ["Email"] = email,
+            ["Password"] = password,
+            ["RememberMe"] = "false"
+        }, tokenPageUrl: "/Account/AdminLogin");
+
+    /// <summary>
     /// Logs in and fails the test if the app does not redirect to a dashboard.
     /// </summary>
     public static async Task<BrowserSession> LoginAsAsync(UcemsAppFactory app, string email, string password)

@@ -18,11 +18,16 @@ public class EnrollmentsControllerMoqTests
     private const string SignedInStudentId = "student-A";
 
     private readonly Mock<IEnrollmentService> _enrollments = new();
+    private readonly Mock<IEnrollmentEligibilityService> _eligibility = new();
     private readonly EnrollmentsController _controller;
 
     public EnrollmentsControllerMoqTests()
     {
-        _controller = new EnrollmentsController(_enrollments.Object, Mock.Of<ICourseCatalogService>(), Mock.Of<IEnrollmentEligibilityService>());
+        _eligibility
+            .Setup(e => e.ValidateEligibilityAsync(It.IsAny<string>(), It.IsAny<int>(), It.IsAny<int?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(ServiceResult.Ok("Eligible"));
+
+        _controller = new EnrollmentsController(_enrollments.Object, Mock.Of<ICourseCatalogService>(), _eligibility.Object);
         var httpContext = new DefaultHttpContext
         {
             User = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, SignedInStudentId)], "Test"))
@@ -104,5 +109,20 @@ public class EnrollmentsControllerMoqTests
 
         _enrollments.Verify(s => s.SubmitDraftAsync(SignedInStudentId, 99, null, null, It.IsAny<CancellationToken>()), Times.Once);
         Assert.StartsWith("Request submitted", (string)_controller.TempData["Success"]!);
+    }
+
+    [Fact(DisplayName = "Moq: ineligible student is blocked from applying before any draft is created")]
+    public async Task Apply_Ineligible_BlockedServerSide()
+    {
+        _eligibility
+            .Setup(e => e.ValidateEligibilityAsync(SignedInStudentId, 5, null, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(ServiceResult.Fail("Eligibility check failed: Missing prerequisite(s): CS-101."));
+
+        var result = await _controller.Apply(new EnrollmentDraftViewModel { BatchId = 5 }, "submit", CancellationToken.None);
+
+        var redirect = Assert.IsType<RedirectToActionResult>(result);
+        Assert.Equal("Apply", redirect.ActionName);
+        Assert.Contains("You are not eligible for this course.", (string)_controller.TempData["Error"]!);
+        _enrollments.VerifyNoOtherCalls();
     }
 }
