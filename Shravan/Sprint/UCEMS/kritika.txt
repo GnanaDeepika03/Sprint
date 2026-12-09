@@ -1,0 +1,6 @@
+﻿namespace UCEMS.Web
+{
+    public class Class
+    {
+    }
+}
