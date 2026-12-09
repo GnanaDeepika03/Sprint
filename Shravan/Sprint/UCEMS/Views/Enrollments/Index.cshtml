@@ -51,6 +51,10 @@
                             <td class="small text-muted">@(r.SubmittedAt?.ToString("dd MMM yyyy, HH:mm") ?? "--")</td>
                             <td class="text-center"><partial name="_StatusBadgePartial" model="r.Status" /></td>
                             <td class="text-end">
+                                @if (!string.IsNullOrEmpty(r.EvidenceBlobUrl))
+                                {
+                                    <a asp-action="Evidence" asp-route-id="@r.EnrollmentId" class="btn btn-sm btn-outline-secondary">Evidence</a>
+                                }
                                 @if (r.Status == EnrollmentStatus.Draft)
                                 {
                                     <form asp-action="Submit" asp-route-id="@r.EnrollmentId" method="post" class="d-inline">

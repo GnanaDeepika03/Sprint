@@ -48,6 +48,10 @@
                                 <span class="badge @(left > 0 ? "bg-success" : "bg-danger")">@left left</span>
                             </td>
                             <td class="text-end">
+                                @if (!string.IsNullOrEmpty(r.EvidenceBlobUrl))
+                                {
+                                    <a asp-action="Evidence" asp-route-id="@r.EnrollmentId" class="btn btn-sm btn-outline-secondary">Evidence</a>
+                                }
                                 <button type="button"
                                         class="btn-uc-primary btn-sm"
                                         data-bs-toggle="modal"

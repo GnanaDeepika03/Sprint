@@ -142,9 +142,14 @@ public static class TestData
     /// <summary>
     /// Creates a draft and submits it the way the student UI does. Locally the request is processed immediately.
     /// </summary>
+    /// <param name="app">The test application.</param>
+    /// <param name="studentId">Student submitting the request.</param>
+    /// <param name="batchId">Batch applied for.</param>
+    /// <param name="evidence">Optional evidence file content.</param>
+    /// <param name="evidenceFileName">Evidence file name; required when <paramref name="evidence"/> is set.</param>
     /// <returns>The enrollment id and the submit result.</returns>
     public static async Task<(int EnrollmentId, bool Submitted, string Message)> ApplyAsync(
-        UcemsAppFactory app, string studentId, int batchId)
+        UcemsAppFactory app, string studentId, int batchId, byte[]? evidence = null, string? evidenceFileName = null)
     {
         using var scope = app.Services.CreateScope();
         var enrollments = scope.ServiceProvider.GetRequiredService<IEnrollmentService>();
@@ -152,7 +157,8 @@ public static class TestData
         var draft = await enrollments.CreateDraftAsync(studentId, batchId);
         Assert.True(draft.Succeeded, draft.Message);
 
-        var submit = await enrollments.SubmitDraftAsync(studentId, draft.Data, null, null);
+        await using var stream = evidence is null ? null : new MemoryStream(evidence);
+        var submit = await enrollments.SubmitDraftAsync(studentId, draft.Data, stream, evidenceFileName);
         return (draft.Data, submit.Succeeded, submit.Message);
     }
 

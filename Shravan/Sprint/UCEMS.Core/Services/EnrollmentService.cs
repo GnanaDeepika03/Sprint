@@ -186,4 +186,18 @@ public class EnrollmentService : IEnrollmentService
         await tx.CommitAsync(ct);
         return ServiceResult.Ok("Enrollment withdrawn.");
     }
+
+    /// <inheritdoc/>
+    public Task<EvidenceFile?> OpenOwnEvidenceAsync(string studentId, int enrollmentId, CancellationToken ct = default) =>
+        OpenEvidenceAsync(_db.EnrollmentRequests.Where(r => r.EnrollmentId == enrollmentId && r.StudentId == studentId), ct);
+
+    /// <inheritdoc/>
+    public Task<EvidenceFile?> OpenEvidenceForAdminAsync(int enrollmentId, CancellationToken ct = default) =>
+        OpenEvidenceAsync(_db.EnrollmentRequests.Where(r => r.EnrollmentId == enrollmentId), ct);
+
+    private async Task<EvidenceFile?> OpenEvidenceAsync(IQueryable<EnrollmentRequest> request, CancellationToken ct)
+    {
+        var path = await request.AsNoTracking().Select(r => r.EvidenceBlobUrl).FirstOrDefaultAsync(ct);
+        return string.IsNullOrEmpty(path) ? null : await _blob.OpenEvidenceAsync(path, ct);
+    }
 }

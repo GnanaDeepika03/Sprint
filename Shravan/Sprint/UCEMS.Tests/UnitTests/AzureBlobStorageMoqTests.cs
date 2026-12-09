@@ -69,6 +69,47 @@ public class AzureBlobStorageMoqTests
         _requests.Verify(c => c.GetBlobClient(It.IsAny<string>()), Times.Never);
     }
 
+    [Fact(DisplayName = "Moq Azure: evidence is streamed from enrollment-evidence with its original file name")]
+    public async Task OpenEvidence_StreamsBlob()
+    {
+        var submissionId = Guid.NewGuid();
+        var content = new MemoryStream([1, 2, 3]);
+        _evidence.Setup(c => c.GetBlobClient($"{submissionId}/proof.pdf")).Returns(_blob.Object);
+        _blob.Setup(b => b.DownloadStreamingAsync(It.IsAny<BlobDownloadOptions>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Response.FromValue(BlobsModelFactory.BlobDownloadStreamingResult(content: content), Mock.Of<Response>()));
+
+        var file = await new AzureBlobStorageService(_account.Object, Config())
+            .OpenEvidenceAsync($"enrollment-evidence/{submissionId}/proof.pdf");
+
+        Assert.NotNull(file);
+        Assert.Equal("proof.pdf", file.FileName);
+        Assert.Same(content, file.Content);
+    }
+
+    [Fact(DisplayName = "Moq Azure: a path outside the evidence container is refused without calling storage")]
+    public async Task OpenEvidence_RequestContainerPath_ReturnsNull()
+    {
+        var file = await new AzureBlobStorageService(_account.Object, Config())
+            .OpenEvidenceAsync($"enrollment-requests/{Guid.NewGuid()}.json");
+
+        Assert.Null(file);
+        _evidence.Verify(c => c.GetBlobClient(It.IsAny<string>()), Times.Never);
+        _requests.Verify(c => c.GetBlobClient(It.IsAny<string>()), Times.Never);
+    }
+
+    [Fact(DisplayName = "Moq Azure: a missing evidence blob returns null instead of throwing")]
+    public async Task OpenEvidence_MissingBlob_ReturnsNull()
+    {
+        _evidence.Setup(c => c.GetBlobClient(It.IsAny<string>())).Returns(_blob.Object);
+        _blob.Setup(b => b.DownloadStreamingAsync(It.IsAny<BlobDownloadOptions>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new RequestFailedException(404, "BlobNotFound"));
+
+        var file = await new AzureBlobStorageService(_account.Object, Config())
+            .OpenEvidenceAsync($"enrollment-evidence/{Guid.NewGuid()}/gone.pdf");
+
+        Assert.Null(file);
+    }
+
     [Fact(DisplayName = "Moq Azure: container names can be overridden from configuration")]
     public void Constructor_UsesConfiguredContainerNames()
     {

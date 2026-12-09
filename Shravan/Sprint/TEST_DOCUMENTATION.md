@@ -7,7 +7,7 @@ University Course Enrollment Management System (ASP.NET Core 9 MVC, EF Core 9, I
 | Test project | `UCEMS.Tests` |
 | Frameworks | xUnit 2.9.2, Moq 4.20.72, Microsoft.AspNetCore.Mvc.Testing 9.0.0, EF Core SQLite 9.0.0 |
 | Last run | 8 Dec 2026, .NET SDK 9.0.321 |
-| Result | **71 tests: 69 passed, 0 failed, 2 skipped** (skipped = Azure checks, need deployed URLs) |
+| Result | **84 tests: 82 passed, 0 failed, 2 skipped** (skipped = Azure checks, need deployed URLs) |
 
 ---
 
@@ -97,13 +97,15 @@ UCEMS.Tests/
 | T01b | Valid admin login | `T01b_ValidAdminLogin` | Post login form with seeded admin credentials | 302 → `/Home/AdminDashboard` | ✅ Pass |
 | T01c | Invalid password | `T01c_InvalidPassword` | Post login with wrong password | 200, "Invalid email or password.", not signed in | ✅ Pass |
 | T01d | Inactive account | `T01d_InactiveAccount` | Post login for a deactivated student | Same generic error as wrong password, not signed in | ✅ Pass |
-| T02 | Student blocked from Admin routes | `T02_StudentBlockedFromAdminRoutes` (7 routes) | Signed-in student opens `/Home/AdminDashboard`, `/EnrollmentReview/Index`, `/Reports/Capacity`, `/Reports/ExportCsv`, `/Terms/Index`, `/Students/Index`, `/CoursesAndBatches/Upsert` | 302 → `/Account/AccessDenied`, which returns **403** | ✅ Pass (7/7) |
+| T02 | Student blocked from Admin routes | `T02_StudentBlockedFromAdminRoutes` (8 routes) | Signed-in student opens `/Home/AdminDashboard`, `/EnrollmentReview/Index`, `/Reports/Capacity`, `/Reports/ExportCsv`, `/Terms/Index`, `/Students/Index`, `/CoursesAndBatches/Upsert`, `/EnrollmentReview/Evidence/1` | 302 → `/Account/AccessDenied`, which returns **403** | ✅ Pass (8/8) |
 | T03a | IDOR: withdraw | `T03a_CannotWithdrawAnotherStudentsEnrollment` | Student B posts `/Enrollments/Withdraw/{A's id}` | A's request stays Confirmed, seat count unchanged | ✅ Pass |
 | T03b | IDOR: delete draft | `T03b_CannotDeleteAnotherStudentsDraft` | Student B posts `/Enrollments/Delete/{A's draft}` | A's draft still exists | ✅ Pass |
 | T03c | IDOR: forged StudentId | `T03c_ForgedStudentIdIgnored` | Student B posts Apply with `StudentId = A's id` | Draft is owned by B (id comes from the cookie only) | ✅ Pass |
+| T03d | IDOR: evidence download | `T03d_EvidenceDownloadOwnerAndAdminOnly` | A submits with `transcript.pdf`; A, B and admin download it | A: 200, same bytes, `attachment; filename=transcript.pdf`. B: **404**. Admin via `/EnrollmentReview/Evidence/{id}`: 200 | ✅ Pass |
+| T03e | Evidence download, no file | `T03e_EvidenceDownloadWithoutEvidence` | Student downloads evidence of a request submitted without a file | 404 | ✅ Pass |
 | T04a | Missing CSRF token (anonymous) | `T04a_LoginWithoutCsrfToken` | Post login form without `__RequestVerificationToken` | **HTTP 400** | ✅ Pass |
 | T04b | Missing CSRF token (signed in) | `T04b_WithdrawWithoutCsrfToken` | Signed-in student posts Withdraw without token | **HTTP 400**, request still Confirmed | ✅ Pass |
-| T12a | Anonymous access to app pages | `T12a_AnonymousRedirectedToLogin` (4 routes) | Anonymous GET `/Enrollments/Index`, `/Home/StudentDashboard`, `/EnrollmentReview/Index`, `/Reports/ExportCsv` | 302 → `/Account/Login` | ✅ Pass (4/4) |
+| T12a | Anonymous access to app pages | `T12a_AnonymousRedirectedToLogin` (6 routes) | Anonymous GET `/Enrollments/Index`, `/Home/StudentDashboard`, `/EnrollmentReview/Index`, `/Reports/ExportCsv`, `/Enrollments/Evidence/1`, `/EnrollmentReview/Evidence/1` | 302 → `/Account/Login` | ✅ Pass (6/6) |
 | T12b | Dev tools hidden | `T12b_DevTestHiddenOutsideDevelopment` | Anonymous GET `/DevTest` outside Development | 404 | ✅ Pass |
 | T12c | Anonymous Blob access | `T12c_AnonymousBlobReadDenied` | Anonymous GET of a JSON blob in the private container | 404 / 409 / 403 / 401 | ⏭ Skipped (needs Azure URL) |
 | T12d | Function without key | `T12d_FunctionWithoutKeyDenied` | POST to the Function URL without `x-functions-key` | **401** | ⏭ Skipped (needs Azure URL) |
@@ -133,6 +135,9 @@ UCEMS.Tests/
 | `EnrollmentService` | Submit without evidence dispatches only the JSON | same | `UploadEvidenceAsync` never called | ✅ Pass |
 | `EnrollmentService` | **T06** Closed registration uploads and dispatches nothing | same | `VerifyNoOtherCalls` on both mocks | ✅ Pass |
 | `EnrollmentService` | **T03** Another student's draft uploads and dispatches nothing | same | Ownership check runs before any storage call | ✅ Pass |
+| `EnrollmentService` | Student opens own evidence | `IBlobStorageService` | Opens the path stored in `EvidenceBlobUrl` | ✅ Pass |
+| `EnrollmentService` | **T03** Another student's evidence | same | Returns null; storage never called | ✅ Pass |
+| `EnrollmentService` | Admin opens any evidence; no evidence → null | same (Strict) | Admin is not limited by owner; empty path never reaches storage | ✅ Pass |
 | `EnrollmentReviewService` | **T05** Failed eligibility → Rejected with that reason | `IEnrollmentEligibilityService` | Reason stored, seat not used | ✅ Pass |
 | `EnrollmentReviewService` | Eligible → Confirmed, takes one seat | same | Eligibility called once with student, batch and enrollment id | ✅ Pass |
 | `EnrollmentReviewService` | Manual-approval batch → PendingReview | same | No seat used until admin approves | ✅ Pass |
@@ -142,6 +147,8 @@ UCEMS.Tests/
 | `AzureBlobEnrollmentDispatcher` | Only uploads the JSON | `IBlobStorageService` | No processing in the web app; Event Grid takes over | ✅ Pass |
 | `EnrollmentsController` | **T03** Withdraw acts as the signed-in student | `IEnrollmentService` | Service called with the cookie's user id only | ✅ Pass |
 | `EnrollmentsController` | Evidence over 5 MB rejected | `IEnrollmentService`, `IFormFile` | Service never called; error message shown | ✅ Pass |
+| `EnrollmentsController` | Evidence download returns the signed-in student's file | `IEnrollmentService` | `FileStreamResult`, original file name, `application/octet-stream` (always downloaded, never rendered) | ✅ Pass |
+| `EnrollmentsController` | **T03** Evidence not owned → 404 | `IEnrollmentService` | `NotFoundResult`; admin lookup never used | ✅ Pass |
 | `EnrollmentsController` | "Save draft" does not submit | `IEnrollmentService` | `SubmitDraftAsync` `Times.Never` | ✅ Pass |
 | `EnrollmentsController` | "Submit" submits the new draft | `IEnrollmentService` | Submits the id returned by `CreateDraftAsync` | ✅ Pass |
 | `EnrollmentFunctions.ProcessEnrollment` | **T10** Malformed JSON → 400 (3 cases: bad JSON, bad GUID, non-JSON content type) | `IEnrollmentReviewService` | "Malformed request JSON."; processing never called | ✅ Pass (3/3) |
@@ -155,6 +162,9 @@ UCEMS.Tests/
 | `EnrollmentFunctions.LogNotification` | Unknown enrollment → 404 | same | No foreign-key error | ✅ Pass |
 | `AzureBlobStorageService` | Submission JSON → `enrollment-requests/<id>.json` | `BlobServiceClient`, `BlobContainerClient`, `BlobClient` | `.json` name (matches Event Grid filter), `application/json` content type, payload round-trips, uploaded once | ✅ Pass |
 | `AzureBlobStorageService` | Evidence → `enrollment-evidence/<id>/<file>` | same | Client folder names stripped; overwrite on; request container untouched | ✅ Pass |
+| `AzureBlobStorageService` | Evidence download streams the blob | same | Reads `enrollment-evidence/<id>/<file>`; returns the original file name | ✅ Pass |
+| `AzureBlobStorageService` | Path outside the evidence container refused | same | Request JSON cannot be read through the evidence download; storage never called | ✅ Pass |
+| `AzureBlobStorageService` | Missing evidence blob | same | Storage 404 becomes null (page shows 404, not an error) | ✅ Pass |
 | `AzureBlobStorageService` | Container names from configuration | `BlobServiceClient` | `Blob:RequestContainerName` / `Blob:EvidenceContainerName` honoured | ✅ Pass |
 | `AddUcemsCore` (DI) | `Blob:ServiceUri` set | none (real container) | Resolves `AzureBlobStorageService` + `AzureBlobEnrollmentDispatcher` | ✅ Pass |
 | `AddUcemsCore` (DI) | `Blob:ServiceUri` empty | none | Uses `LocalStubBlobStorageService` + `LocalImmediateEnrollmentDispatcher`; no Azure client registered | ✅ Pass |
@@ -207,3 +217,5 @@ dotnet test UCEMS\UCEMS.sln --filter "DisplayName~T12"
 | `UCEMS.Core/Services/AzureBlobStorageService.cs` | Implemented (was commented out) |
 | `UCEMS.Core/Extensions/CoreServiceCollectionExtensions.cs` | Registers `BlobServiceClient` (Managed Identity) + `AzureBlobStorageService` when `Blob:ServiceUri` is set |
 | `UCEMS.Core/UCEMS.Core.csproj` | Added `Azure.Storage.Blobs` 12.30.2 and `Azure.Identity` 1.21.0 |
+| `UCEMS.Core/Services/*BlobStorageService.cs`, `EnrollmentService.cs` | Evidence download: `OpenEvidenceAsync`, `OpenOwnEvidenceAsync`, `OpenEvidenceForAdminAsync` |
+| `UCEMS/Controllers/EnrollmentsController.cs`, `EnrollmentReviewController.cs` | `GET Evidence/{id}` for students (own only) and admins; links in both list views |

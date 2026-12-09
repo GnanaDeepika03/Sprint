@@ -170,4 +170,15 @@ public class EnrollmentsController : Controller
         TempData[result.Succeeded ? "Success" : "Error"] = result.Message;
         return RedirectToAction(nameof(Index));
     }
+
+    /// <summary>
+    /// Downloads the evidence file of one of the student's own requests. The file is streamed through the app,
+    /// so storage stays private. Returns 404 for other students' requests, so their ids are not revealed.
+    /// </summary>
+    [HttpGet]
+    public async Task<IActionResult> Evidence(int id, CancellationToken ct)
+    {
+        var file = await _enrollmentService.OpenOwnEvidenceAsync(CurrentUserId, id, ct);
+        return file is null ? NotFound() : File(file.Content, "application/octet-stream", file.FileName);
+    }
 }

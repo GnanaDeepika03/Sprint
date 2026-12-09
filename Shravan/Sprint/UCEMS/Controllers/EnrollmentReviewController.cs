@@ -14,10 +14,12 @@ namespace UCEMS.Web.Controllers;
 public class EnrollmentReviewController : Controller
 {
     private readonly IEnrollmentReviewService _reviewService;
+    private readonly IEnrollmentService _enrollmentService;
 
-    public EnrollmentReviewController(IEnrollmentReviewService reviewService)
+    public EnrollmentReviewController(IEnrollmentReviewService reviewService, IEnrollmentService enrollmentService)
     {
         _reviewService = reviewService;
+        _enrollmentService = enrollmentService;
     }
 
     private string CurrentAdminId => User.FindFirstValue(ClaimTypes.NameIdentifier)!;
@@ -58,5 +60,15 @@ public class EnrollmentReviewController : Controller
 
         TempData[res.Succeeded ? "Success" : "Error"] = res.Message;
         return RedirectToAction(nameof(Index));
+    }
+
+    /// <summary>
+    /// Downloads the evidence file of any request. The file is streamed through the app, so storage stays private.
+    /// </summary>
+    [HttpGet]
+    public async Task<IActionResult> Evidence(int id, CancellationToken ct)
+    {
+        var file = await _enrollmentService.OpenEvidenceForAdminAsync(id, ct);
+        return file is null ? NotFound() : File(file.Content, "application/octet-stream", file.FileName);
     }
 }

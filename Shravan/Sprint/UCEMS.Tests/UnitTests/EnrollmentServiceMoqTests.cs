@@ -1,3 +1,4 @@
+using Microsoft.EntityFrameworkCore;
 using Moq;
 using UCEMS.Core.Constants;
 using UCEMS.Core.DTOs;
@@ -84,6 +85,55 @@ public sealed class EnrollmentServiceMoqTests : IDisposable
         Assert.Equal(EnrollmentStatus.Draft, (await _db.ReloadAsync(draft.EnrollmentId)).Status);
         _blob.VerifyNoOtherCalls();
         _dispatcher.VerifyNoOtherCalls();
+    }
+
+    [Fact(DisplayName = "Moq: a student opens own evidence from the stored path")]
+    public async Task OpenOwnEvidence_ReadsStoredPath()
+    {
+        var request = await SeedRequestWithEvidenceAsync("enrollment-evidence/abc/proof.pdf");
+        var file = new EvidenceFile(new MemoryStream([1]), "proof.pdf");
+        _blob.Setup(b => b.OpenEvidenceAsync("enrollment-evidence/abc/proof.pdf", It.IsAny<CancellationToken>())).ReturnsAsync(file);
+
+        var result = await CreateService().OpenOwnEvidenceAsync(request.StudentId, request.EnrollmentId);
+
+        Assert.Same(file, result);
+    }
+
+    [Fact(DisplayName = "Moq T03: another student's evidence is never read from storage")]
+    public async Task OpenOwnEvidence_OtherStudent_TouchesNoStorage()
+    {
+        var request = await SeedRequestWithEvidenceAsync("enrollment-evidence/abc/proof.pdf");
+
+        var result = await CreateService().OpenOwnEvidenceAsync("someone-else", request.EnrollmentId);
+
+        Assert.Null(result);
+        _blob.VerifyNoOtherCalls();
+    }
+
+    [Fact(DisplayName = "Moq: admin opens any request's evidence; a request without evidence touches no storage")]
+    public async Task OpenEvidenceForAdmin()
+    {
+        var withEvidence = await SeedRequestWithEvidenceAsync("enrollment-evidence/abc/proof.pdf");
+        _blob.Setup(b => b.OpenEvidenceAsync("enrollment-evidence/abc/proof.pdf", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new EvidenceFile(new MemoryStream([1]), "proof.pdf"));
+
+        Assert.NotNull(await CreateService().OpenEvidenceForAdminAsync(withEvidence.EnrollmentId));
+
+        using var otherDb = new UnitTestDb();
+        var noEvidence = await otherDb.SeedRequestAsync(EnrollmentStatus.Submitted);
+        var strictBlob = new Mock<IBlobStorageService>(MockBehavior.Strict);
+        var service = new EnrollmentService(otherDb.Context, strictBlob.Object, _dispatcher.Object);
+        Assert.Null(await service.OpenEvidenceForAdminAsync(noEvidence.EnrollmentId));
+    }
+
+    private async Task<Core.Entities.EnrollmentRequest> SeedRequestWithEvidenceAsync(string evidencePath)
+    {
+        var request = await _db.SeedRequestAsync(EnrollmentStatus.Submitted);
+        var tracked = await _db.Context.EnrollmentRequests.SingleAsync(r => r.EnrollmentId == request.EnrollmentId);
+        tracked.EvidenceBlobUrl = evidencePath;
+        await _db.Context.SaveChangesAsync();
+        _db.Context.ChangeTracker.Clear();
+        return request;
     }
 
     public void Dispose() => _db.Dispose();

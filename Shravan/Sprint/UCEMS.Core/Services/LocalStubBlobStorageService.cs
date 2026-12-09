@@ -39,4 +39,19 @@ public class LocalStubBlobStorageService : IBlobStorageService
 
         return $"requests/{fileName}";
     }
+
+    /// <inheritdoc/>
+    public Task<EvidenceFile?> OpenEvidenceAsync(string evidencePath, CancellationToken ct = default)
+    {
+        const string prefix = "evidence/";
+        if (!evidencePath.StartsWith(prefix, StringComparison.Ordinal)) return Task.FromResult<EvidenceFile?>(null);
+
+        var safeName = Path.GetFileName(evidencePath[prefix.Length..]);
+        var fullPath = Path.Combine(_basePath, "evidence", safeName);
+        if (!File.Exists(fullPath)) return Task.FromResult<EvidenceFile?>(null);
+
+        // Stored as "{submissionId}_{original name}"; a Guid is 36 characters.
+        var originalName = safeName.Length > 37 && safeName[36] == '_' ? safeName[37..] : safeName;
+        return Task.FromResult<EvidenceFile?>(new EvidenceFile(File.OpenRead(fullPath), originalName));
+    }
 }

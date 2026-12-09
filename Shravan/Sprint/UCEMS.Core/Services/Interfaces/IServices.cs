@@ -91,6 +91,14 @@ public interface IBlobStorageService
     /// </summary>
     /// <returns>The private storage path of the JSON file.</returns>
     Task<string> UploadSubmissionJsonAsync(EnrollmentSubmissionBlobDto payload, CancellationToken ct = default);
+
+    /// <summary>
+    /// Opens an evidence file for streaming through the app. Only paths inside the evidence container are accepted.
+    /// </summary>
+    /// <param name="evidencePath">Path returned by <see cref="UploadEvidenceAsync"/>.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>The file, or <c>null</c> if the path is not an evidence path or the file does not exist.</returns>
+    Task<EvidenceFile?> OpenEvidenceAsync(string evidencePath, CancellationToken ct = default);
 }
 
 /// <summary>
@@ -136,6 +144,18 @@ public interface IEnrollmentService
     /// A seat is released only if the request was <c>Confirmed</c>.
     /// </summary>
     Task<ServiceResult> WithdrawAsync(string studentId, int enrollmentId, CancellationToken ct = default);
+
+    /// <summary>
+    /// Opens the evidence file of one of the student's own requests.
+    /// </summary>
+    /// <returns>The file, or <c>null</c> if the request is not the student's, has no evidence, or the file is missing.</returns>
+    Task<EvidenceFile?> OpenOwnEvidenceAsync(string studentId, int enrollmentId, CancellationToken ct = default);
+
+    /// <summary>
+    /// Opens the evidence file of any request. For Academic Admins only; the caller must enforce the role.
+    /// </summary>
+    /// <returns>The file, or <c>null</c> if the request has no evidence or the file is missing.</returns>
+    Task<EvidenceFile?> OpenEvidenceForAdminAsync(int enrollmentId, CancellationToken ct = default);
 }
 
 /// <summary>

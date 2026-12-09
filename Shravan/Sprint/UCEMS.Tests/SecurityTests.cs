@@ -70,6 +70,7 @@ public class SecurityTests(UcemsAppFactory app) : IClassFixture<UcemsAppFactory>
     [InlineData("/Terms/Index")]
     [InlineData("/Students/Index")]
     [InlineData("/CoursesAndBatches/Upsert")]
+    [InlineData("/EnrollmentReview/Evidence/1")]
     public async Task T02_StudentBlockedFromAdminRoutes(string adminUrl)
     {
         var student = await TestData.CreateStudentAsync(app);
@@ -148,6 +149,50 @@ public class SecurityTests(UcemsAppFactory app) : IClassFixture<UcemsAppFactory>
         Assert.Equal([attacker.Id], owners);
     }
 
+    // ---------- Evidence download (served only through the app) ----------
+
+    [Fact(DisplayName = "T03d Student downloads own evidence; another student gets 404; admin can download it")]
+    public async Task T03d_EvidenceDownloadOwnerAndAdminOnly()
+    {
+        var term = await TestData.GetSeededTermAsync(app);
+        var batch = await TestData.CreateBatchAsync(app, term.TermId);
+        var owner = await TestData.CreateStudentAsync(app);
+        var other = await TestData.CreateStudentAsync(app);
+        byte[] content = [0x25, 0x50, 0x44, 0x46, 1, 2, 3];
+        var (enrollmentId, submitted, message) = await TestData.ApplyAsync(app, owner.Id, batch.BatchId, content, "transcript.pdf");
+        Assert.True(submitted, message);
+
+        var ownerSession = await BrowserSession.LoginAsAsync(app, owner.Email!, UcemsAppFactory.StudentPassword);
+        var own = await ownerSession.Client.GetAsync($"/Enrollments/Evidence/{enrollmentId}");
+        Assert.Equal(HttpStatusCode.OK, own.StatusCode);
+        Assert.Equal("transcript.pdf", own.Content.Headers.ContentDisposition!.FileNameStar ?? own.Content.Headers.ContentDisposition.FileName);
+        Assert.Equal("attachment", own.Content.Headers.ContentDisposition.DispositionType);
+        Assert.Equal(content, await own.Content.ReadAsByteArrayAsync());
+
+        var otherSession = await BrowserSession.LoginAsAsync(app, other.Email!, UcemsAppFactory.StudentPassword);
+        var stolen = await otherSession.Client.GetAsync($"/Enrollments/Evidence/{enrollmentId}");
+        Assert.Equal(HttpStatusCode.NotFound, stolen.StatusCode);
+
+        var admin = await BrowserSession.LoginAsAsync(app, UcemsAppFactory.AdminEmail, UcemsAppFactory.AdminPassword);
+        var adminDownload = await admin.Client.GetAsync($"/EnrollmentReview/Evidence/{enrollmentId}");
+        Assert.Equal(HttpStatusCode.OK, adminDownload.StatusCode);
+        Assert.Equal(content, await adminDownload.Content.ReadAsByteArrayAsync());
+    }
+
+    [Fact(DisplayName = "T03e Evidence download returns 404 when the request has no evidence")]
+    public async Task T03e_EvidenceDownloadWithoutEvidence()
+    {
+        var term = await TestData.GetSeededTermAsync(app);
+        var batch = await TestData.CreateBatchAsync(app, term.TermId);
+        var student = await TestData.CreateStudentAsync(app);
+        var (enrollmentId, _, _) = await TestData.ApplyAsync(app, student.Id, batch.BatchId);
+
+        var session = await BrowserSession.LoginAsAsync(app, student.Email!, UcemsAppFactory.StudentPassword);
+        var response = await session.Client.GetAsync($"/Enrollments/Evidence/{enrollmentId}");
+
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+    }
+
     // ---------- T04: missing CSRF token ----------
 
     [Fact(DisplayName = "T04a Login POST without an anti-forgery token returns 400")]
@@ -184,6 +229,8 @@ public class SecurityTests(UcemsAppFactory app) : IClassFixture<UcemsAppFactory>
     [InlineData("/Home/StudentDashboard")]
     [InlineData("/EnrollmentReview/Index")]
     [InlineData("/Reports/ExportCsv")]
+    [InlineData("/Enrollments/Evidence/1")]
+    [InlineData("/EnrollmentReview/Evidence/1")]
     public async Task T12a_AnonymousRedirectedToLogin(string url)
     {
         var response = await BrowserSession.Start(app).Client.GetAsync(url);

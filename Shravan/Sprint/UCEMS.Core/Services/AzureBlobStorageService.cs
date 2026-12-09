@@ -1,4 +1,5 @@
-﻿using Azure.Storage.Blobs;
+﻿using Azure;
+using Azure.Storage.Blobs;
 using Azure.Storage.Blobs.Models;
 using Microsoft.Extensions.Configuration;
 using UCEMS.Core.DTOs;
@@ -44,5 +45,23 @@ public class AzureBlobStorageService : IBlobStorageService
             new BlobUploadOptions { HttpHeaders = new BlobHttpHeaders { ContentType = "application/json" } },
             ct);
         return $"{_requests.Name}/{blobName}";
+    }
+
+    /// <inheritdoc/>
+    public async Task<EvidenceFile?> OpenEvidenceAsync(string evidencePath, CancellationToken ct = default)
+    {
+        var prefix = $"{_evidence.Name}/";
+        if (!evidencePath.StartsWith(prefix, StringComparison.Ordinal)) return null;
+
+        var blobName = evidencePath[prefix.Length..];
+        try
+        {
+            var download = await _evidence.GetBlobClient(blobName).DownloadStreamingAsync(new BlobDownloadOptions(), ct);
+            return new EvidenceFile(download.Value.Content, Path.GetFileName(blobName));
+        }
+        catch (RequestFailedException ex) when (ex.Status == 404)
+        {
+            return null;
+        }
     }
 }

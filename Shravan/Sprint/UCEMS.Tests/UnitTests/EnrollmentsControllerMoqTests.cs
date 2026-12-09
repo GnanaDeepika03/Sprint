@@ -56,6 +56,30 @@ public class EnrollmentsControllerMoqTests
         _enrollments.VerifyNoOtherCalls();
     }
 
+    [Fact(DisplayName = "Moq: evidence download asks for the signed-in student's file and returns it as an attachment")]
+    public async Task Evidence_ReturnsSignedInStudentsFile()
+    {
+        var content = new MemoryStream([1, 2, 3]);
+        _enrollments.Setup(s => s.OpenOwnEvidenceAsync(SignedInStudentId, 42, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new EvidenceFile(content, "proof.pdf"));
+
+        var result = Assert.IsType<FileStreamResult>(await _controller.Evidence(42, CancellationToken.None));
+
+        Assert.Same(content, result.FileStream);
+        Assert.Equal("proof.pdf", result.FileDownloadName);
+        Assert.Equal("application/octet-stream", result.ContentType);
+    }
+
+    [Fact(DisplayName = "Moq T03: evidence download returns 404 when the request is not the student's")]
+    public async Task Evidence_NotOwned_NotFound()
+    {
+        _enrollments.Setup(s => s.OpenOwnEvidenceAsync(SignedInStudentId, 42, It.IsAny<CancellationToken>()))
+            .ReturnsAsync((EvidenceFile?)null);
+
+        Assert.IsType<NotFoundResult>(await _controller.Evidence(42, CancellationToken.None));
+        _enrollments.Verify(s => s.OpenEvidenceForAdminAsync(It.IsAny<int>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
     [Fact(DisplayName = "Moq: 'Save draft' creates a draft and does not submit it")]
     public async Task Apply_SaveDraft_DoesNotSubmit()
     {
