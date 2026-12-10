@@ -2,6 +2,7 @@ using System.Text.Json;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Azure.Functions.Worker;
+using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using UCEMS.Core.Data;
@@ -56,7 +57,19 @@ public class EnrollmentFunctions
             return new BadRequestObjectResult(new { status = "Rejected", reason = "SubmissionIdentifier is missing." });
 
         var id = payload.SubmissionIdentifier;
-        var result = await _review.ProcessSubmissionAsync(id, ct);
+        ServiceResult<string> result;
+        try
+        {
+            result = await _review.ProcessSubmissionAsync(id, ct);
+        }
+        catch (SqlException ex)
+        {
+            _logger.LogWarning(ex, "Transient SQL error while processing submission {SubmissionId} (SQL error {ErrorNumber}).", id, ex.Number);
+            return new ObjectResult(new { status = "Failed", reason = "Database temporarily unavailable. Please retry." })
+            {
+                StatusCode = StatusCodes.Status503ServiceUnavailable
+            };
+        }
 
         if (!result.Succeeded)
         {
@@ -123,21 +136,32 @@ public class EnrollmentFunctions
             return new BadRequestObjectResult(new { reason = "EnrollmentId, RecipientEmail, Subject and DeliveryStatus are required." });
         }
 
-        if (!await _db.EnrollmentRequests.AnyAsync(r => r.EnrollmentId == body.EnrollmentId, ct))
-            return new NotFoundObjectResult(new { reason = $"Enrollment {body.EnrollmentId} not found." });
-
-        var log = new NotificationLog
+        try
         {
-            EnrollmentId = body.EnrollmentId,
-            RecipientEmail = Clip(body.RecipientEmail, 256),
-            Subject = Clip(body.Subject, 250),
-            DeliveryStatus = Clip(body.DeliveryStatus, 50),
-            SentAt = DateTime.UtcNow
-        };
-        _db.NotificationLogs.Add(log);
-        await _db.SaveChangesAsync(ct);
+            if (!await _db.EnrollmentRequests.AnyAsync(r => r.EnrollmentId == body.EnrollmentId, ct))
+                return new NotFoundObjectResult(new { reason = $"Enrollment {body.EnrollmentId} not found." });
 
-        return new OkObjectResult(new { notificationId = log.NotificationId });
+            var log = new NotificationLog
+            {
+                EnrollmentId = body.EnrollmentId,
+                RecipientEmail = Clip(body.RecipientEmail, 256),
+                Subject = Clip(body.Subject, 250),
+                DeliveryStatus = Clip(body.DeliveryStatus, 50),
+                SentAt = DateTime.UtcNow
+            };
+            _db.NotificationLogs.Add(log);
+            await _db.SaveChangesAsync(ct);
+
+            return new OkObjectResult(new { notificationId = log.NotificationId });
+        }
+        catch (SqlException ex)
+        {
+            _logger.LogWarning(ex, "Transient SQL error while logging notification for enrollment {EnrollmentId} (SQL error {ErrorNumber}).", body.EnrollmentId, ex.Number);
+            return new ObjectResult(new { reason = "Database temporarily unavailable. Please retry." })
+            {
+                StatusCode = StatusCodes.Status503ServiceUnavailable
+            };
+        }
     }
 
     /// <summary>

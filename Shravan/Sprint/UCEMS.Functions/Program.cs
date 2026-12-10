@@ -12,8 +12,11 @@ builder.Services
     .AddApplicationInsightsTelemetryWorkerService()
     .ConfigureFunctionsApplicationInsights();
 
-// Same DbContext and enrollment rules as the web app. Do not set Blob:ServiceUri on the Function App;
-// the Function never uploads blobs, it only processes them.
+// Same DbContext and enrollment rules as the web app.
+// Authenticates to Azure SQL via ConnectionStrings:DefaultConnection (least-privilege SQL user stored in Key Vault
+// via Vault Access Policy or App Settings) and protects endpoints with Function keys (x-functions-key).
+// No Azure RBAC / IAM role assignments are required. Do not set Blob:ConnectionString or Blob:ServiceUri here;
+// the Function never accesses Blob Storage directly.
 builder.Services.AddUcemsCore(builder.Configuration);
 
 builder.Build().Run();
