@@ -177,7 +177,9 @@ public class CoursesAndBatchesController : Controller
             CourseId = selectedCourse.CourseId,
             TermId = selectedTerm.TermId,
             BatchCode = vm.BatchCode,
-            InstructorName = vm.InstructorName.Trim(),
+            //InstructorName = vm.InstructorName.Trim(),
+            InstructorName = vm.InstructorName?.Trim() ?? string.Empty,
+
             MaxCapacity = vm.MaxCapacity!.Value,
             RequiresManualApproval = vm.RequiresManualApproval
         };

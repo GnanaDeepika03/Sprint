@@ -45,10 +45,13 @@ public class CourseBatchUpsertViewModel : IValidatableObject
     [Display(Name = "Batch ID")]
     public string BatchCode { get; set; } = "B-01";
 
-    [Required(ErrorMessage = ValidationPatterns.RequiredFieldError)]
-    [StringLength(150, MinimumLength = 2, ErrorMessage = "Instructor name must be between 2 and 150 characters.")]
+    //[Required(ErrorMessage = ValidationPatterns.RequiredFieldError)]
+    //[StringLength(150, MinimumLength = 2, ErrorMessage = "Instructor name must be between 2 and 150 characters.")]
+    //[Display(Name = "Instructor Name")]
+    //public string InstructorName { get; set; } = string.Empty;
     [Display(Name = "Instructor Name")]
-    public string InstructorName { get; set; } = string.Empty;
+    public string? InstructorName { get; set; }
+
 
     [Required(ErrorMessage = ValidationPatterns.RequiredFieldError)]
     [Range(1, 500, ErrorMessage = "Max capacity must be between 1 and 500.")]
