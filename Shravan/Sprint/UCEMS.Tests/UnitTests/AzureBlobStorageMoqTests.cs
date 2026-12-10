@@ -140,7 +140,46 @@ public class AzureBlobStorageMoqTests
         Assert.IsType<AzureBlobEnrollmentDispatcher>(scope.ServiceProvider.GetRequiredService<IEnrollmentDispatcher>());
     }
 
-    [Fact(DisplayName = "DI: without Blob:ServiceUri, the app uses local storage and immediate processing")]
+    [Fact(DisplayName = "DI: with Blob:ConnectionString set, the app uses Azure Blob Storage without IAM RBAC")]
+    public void AddUcemsCore_WithConnectionString_UsesAzure()
+    {
+        var config = Config(new()
+        {
+            ["Blob:ConnectionString"] = "DefaultEndpointsProtocol=https;AccountName=stucemscontrib;AccountKey=dGVzdGtleQ==;EndpointSuffix=core.windows.net"
+        });
+        var services = new ServiceCollection().AddSingleton(config);
+
+        services.AddUcemsCore(config);
+        using var provider = services.BuildServiceProvider();
+        using var scope = provider.CreateScope();
+
+        var client = scope.ServiceProvider.GetRequiredService<BlobServiceClient>();
+        Assert.Equal("stucemscontrib", client.AccountName);
+        Assert.IsType<AzureBlobStorageService>(scope.ServiceProvider.GetRequiredService<IBlobStorageService>());
+        Assert.IsType<AzureBlobEnrollmentDispatcher>(scope.ServiceProvider.GetRequiredService<IEnrollmentDispatcher>());
+    }
+
+    [Fact(DisplayName = "DI: when both Blob:ConnectionString and Blob:ServiceUri are set, ConnectionString takes precedence")]
+    public void AddUcemsCore_WithBothConnectionStringAndServiceUri_PrefersConnectionString()
+    {
+        var config = Config(new()
+        {
+            ["Blob:ServiceUri"] = "https://stucemsrbac.blob.core.windows.net",
+            ["Blob:ConnectionString"] = "DefaultEndpointsProtocol=https;AccountName=stucemscontrib;AccountKey=dGVzdGtleQ==;EndpointSuffix=core.windows.net"
+        });
+        var services = new ServiceCollection().AddSingleton(config);
+
+        services.AddUcemsCore(config);
+        using var provider = services.BuildServiceProvider();
+        using var scope = provider.CreateScope();
+
+        var client = scope.ServiceProvider.GetRequiredService<BlobServiceClient>();
+        Assert.Equal("stucemscontrib", client.AccountName);
+        Assert.IsType<AzureBlobStorageService>(scope.ServiceProvider.GetRequiredService<IBlobStorageService>());
+        Assert.IsType<AzureBlobEnrollmentDispatcher>(scope.ServiceProvider.GetRequiredService<IEnrollmentDispatcher>());
+    }
+
+    [Fact(DisplayName = "DI: without Blob:ConnectionString or Blob:ServiceUri, the app uses local storage and immediate processing")]
     public void AddUcemsCore_WithoutServiceUri_UsesLocal()
     {
         var services = new ServiceCollection();
